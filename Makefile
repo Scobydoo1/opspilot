@@ -64,8 +64,14 @@ secrets: ## create namespace and Secret db-credentials with random passwords (on
 	fi
 
 up: load secrets ## build, load into kind, helm upgrade --install the app
+	@extra=""; \
+	if ! $(KUBECTL) get crd servicemonitors.monitoring.coreos.com prometheusrules.monitoring.coreos.com >/dev/null 2>&1; then \
+	  echo "Prometheus Operator CRDs not installed yet: deploying without ServiceMonitor/PrometheusRule."; \
+	  echo "Run 'make observability' and then 'make up' again to add them."; \
+	  extra="--set serviceMonitor.enabled=false --set alerts.enabled=false"; \
+	fi; \
 	$(HELM) upgrade --install opspilot deploy/helm/opspilot -n $(NS) \
-	  -f deploy/helm/opspilot/values-dev.yaml --set image.tag=$(TAG) --wait --timeout 10m
+	  -f deploy/helm/opspilot/values-dev.yaml --set image.tag=$(TAG) $$extra --wait --timeout 10m
 	$(KUBECTL) -n $(NS) get pods
 
 down: ## helm uninstall the app (asks first; keeps the namespace and secret)

@@ -14,20 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-
-def _load_dotenv(path: str = ".env") -> None:
-    """Minimal .env reader (KEY=VALUE lines); real environment variables win."""
-    p = Path(path)
-    if not p.exists():
-        return
-    for line in p.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        value = value.strip().strip('"').strip("'")
-        if value:
-            os.environ.setdefault(key.strip(), value)
+from agent.dotenv import load_dotenv
 
 
 def _llm(args):
@@ -49,7 +36,7 @@ def _tools(args):
 
 
 def main(argv: list[str] | None = None) -> int:
-    _load_dotenv()
+    load_dotenv()
     parser = argparse.ArgumentParser(prog="agent", description="OpsPilot incident agent")
     parser.add_argument("command", nargs="?", default="diagnose", choices=["diagnose", "serve"])
     parser.add_argument("--backend", default=os.environ.get("OPSPILOT_BACKEND", "sim"), choices=["k8s", "sim"])

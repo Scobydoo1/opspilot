@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.alertsource import active_alerts, wait_for_alerts
+from agent.dotenv import load_dotenv
 from agent.guardrails import CallBudget
 from agent.llm import DEFAULT_EVAL_MODEL, AnthropicLLM, ScriptedLLM
 from agent.loop import PROMPT_PATH
@@ -191,6 +192,7 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv()
     parser = argparse.ArgumentParser(prog="evals.run_eval", description=__doc__.strip().splitlines()[0])
     parser.add_argument("--backend", default=os.environ.get("OPSPILOT_BACKEND", "sim"), choices=["k8s", "sim"])
     parser.add_argument("--runs", type=int, default=3)
