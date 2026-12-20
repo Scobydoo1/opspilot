@@ -1,0 +1,7 @@
+id: INC-09
+title: Image tag that does not exist for orders
+inject:
+  - {op: set_image, target: orders, tag: v9.9.9}
+restore:
+  - {op: set_image, target: orders, tag: '${GOOD_TAG}'}
+expected_alerts: [ImagePullFailure]

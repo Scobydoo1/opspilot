@@ -1,0 +1,7 @@
+id: INC-07
+title: Wrong readiness probe path on orders
+inject:
+  - {op: set_readiness_path, target: orders, path: /readyz}
+restore:
+  - {op: set_readiness_path, target: orders, path: /ready}
+expected_alerts: [PodNotReady]

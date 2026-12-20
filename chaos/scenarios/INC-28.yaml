@@ -1,0 +1,7 @@
+id: INC-28
+title: 'False alarm: HighErrorRate threshold set to -1'
+inject:
+  - {op: set_alert_threshold, alert: HighErrorRate, value: -1}
+restore:
+  - {op: reset_alert_thresholds}
+expected_alerts: [HighErrorRate]

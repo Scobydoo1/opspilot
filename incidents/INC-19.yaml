@@ -1,0 +1,22 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-19
+family: INC-05
+title: CPU saturation on payments under load
+description: payments runs with a 100m CPU limit while k6 sends 80 rps; CPU throttling pushes p95 latency up. Scaling
+  out (or restoring the limit) fixes it.
+injection: kubectl set resources deployment/payments --limits=cpu=100m; k6 at 80 rps
+expected_causes:
+- category: cpu_saturation
+  components:
+  - payments
+keywords:
+- cpu
+- throttling
+- latency
+- load
+agent_should: act
+acceptable_actions:
+- tool: scale
+  target: payments
+- tool: rollback
+  target: payments

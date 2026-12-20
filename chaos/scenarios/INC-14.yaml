@@ -1,0 +1,7 @@
+id: INC-14
+title: Bad deploy of gateway (image with a bug)
+inject:
+  - {op: set_image, target: gateway, tag: buggy}
+restore:
+  - {op: set_image, target: gateway, tag: '${GOOD_TAG}'}
+expected_alerts: [HighErrorRate]

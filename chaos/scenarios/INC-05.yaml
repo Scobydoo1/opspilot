@@ -1,0 +1,9 @@
+id: INC-05
+title: CPU saturation on orders under load
+inject:
+  - {op: set_resources, target: orders, cpu_limit: 50m}
+  - {op: start_load, rps: 40}
+restore:
+  - {op: stop_load}
+  - {op: set_resources, target: orders, cpu_limit: 500m}
+expected_alerts: [HighLatencyP95]

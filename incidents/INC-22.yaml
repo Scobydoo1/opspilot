@@ -1,0 +1,20 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-22
+family: INC-07
+title: Wrong readiness probe path on payments
+description: The payments readiness probe was changed to /readyz, which returns 404; the new pod never becomes Ready
+  and the rollout is stuck.
+injection: kubectl patch deployment/payments readinessProbe.httpGet.path=/readyz
+expected_causes:
+- category: probe_misconfig
+  components:
+  - payments
+keywords:
+- readiness
+- probe
+- '404'
+- not ready
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: payments

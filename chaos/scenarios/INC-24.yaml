@@ -1,0 +1,7 @@
+id: INC-24
+title: Image tag that does not exist for payments
+inject:
+  - {op: set_image, target: payments, tag: v9.9.9}
+restore:
+  - {op: set_image, target: payments, tag: '${GOOD_TAG}'}
+expected_alerts: [ImagePullFailure]

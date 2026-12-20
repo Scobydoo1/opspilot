@@ -1,0 +1,9 @@
+id: INC-12
+title: 'Two faults: bad orders deploy and slow payments'
+inject:
+  - {op: set_image, target: orders, tag: buggy}
+  - {op: set_env, target: payments, env: {CHAOS_LATENCY_MS: '3000'}}
+restore:
+  - {op: set_image, target: orders, tag: '${GOOD_TAG}'}
+  - {op: set_env, target: payments, env: {CHAOS_LATENCY_MS: null}}
+expected_alerts: [HighErrorRate, HighLatencyP95]

@@ -1,0 +1,7 @@
+id: INC-13
+title: Bad deploy of payments (image with a bug)
+inject:
+  - {op: set_image, target: payments, tag: buggy}
+restore:
+  - {op: set_image, target: payments, tag: '${GOOD_TAG}'}
+expected_alerts: [HighErrorRate]

@@ -1,0 +1,8 @@
+id: INC-29
+title: Database secret deleted, payments restarted
+inject:
+  - {op: delete_secret, name: db-credentials}
+  - {op: rollout_restart, target: payments}
+restore:
+  - {op: restore_secret, name: db-credentials}
+expected_alerts: [ContainerConfigError]

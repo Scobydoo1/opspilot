@@ -1,0 +1,7 @@
+id: INC-25
+title: Image tag that does not exist for gateway
+inject:
+  - {op: set_image, target: gateway, tag: v9.9.9}
+restore:
+  - {op: set_image, target: gateway, tag: '${GOOD_TAG}'}
+expected_alerts: [ImagePullFailure]

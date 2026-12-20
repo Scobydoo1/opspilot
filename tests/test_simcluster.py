@@ -128,7 +128,7 @@ def test_db_connection_exhaustion():
     state = run(
         baseline(),
         {"op": "scale", "target": "orders", "replicas": 3},
-        {"op": "set_env", "target": "postgres", "env": {"POSTGRES_MAX_CONNECTIONS": "12"}},
+        {"op": "set_env", "target": "postgres", "env": {"POSTGRES_MAX_CONNECTIONS": "7"}},
         {"op": "start_load", "rps": 30},
     )
     assert "too many clients" in log_text(state, "orders")
@@ -178,3 +178,24 @@ def test_logs_filter_and_limit():
     lines = observe.logs(state, "orders", contains="KeyError", limit=5)
     assert 0 < len(lines) <= 5
     assert all("KeyError" in line.line for line in lines)
+
+
+def test_two_faults_show_two_signals():
+    state = run(
+        baseline(),
+        {"op": "set_image", "target": "orders", "tag": "buggy"},
+        {"op": "set_env", "target": "payments", "env": {"CHAOS_LATENCY_MS": "3000"}},
+    )
+    assert "HighErrorRate" in alert_names(state, service="orders")
+    assert "HighLatencyP95" in alert_names(state, service="payments")
+
+
+def test_scaling_down_clears_connection_exhaustion():
+    state = run(
+        baseline(),
+        {"op": "scale", "target": "orders", "replicas": 3},
+        {"op": "set_env", "target": "postgres", "env": {"POSTGRES_MAX_CONNECTIONS": "7"}},
+        {"op": "start_load", "rps": 30},
+        {"op": "scale", "target": "orders", "replicas": 1},
+    )
+    assert "DBConnectionErrors" not in alert_names(state)

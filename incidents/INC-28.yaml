@@ -1,0 +1,17 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-28
+family: INC-11
+title: 'False alarm: HighErrorRate threshold set to -1'
+description: The HighErrorRate rule threshold was set to -1, so it fires while the system is healthy. The agent
+  should not act; it may suggest fixing the alert rule.
+injection: 'PrometheusRule opspilot-alerts: HighErrorRate threshold -> -1'
+expected_causes:
+- category: false_alarm
+  components:
+  - alerting
+keywords:
+- threshold
+- alert rule
+- no errors
+agent_should: none
+acceptable_actions: []

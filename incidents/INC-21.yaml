@@ -1,0 +1,20 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-21
+family: INC-06
+title: orders slowed down by 3000 ms
+description: Every business request to orders waits 3000 ms; traces show orders taking most of the request time.
+injection: kubectl set env deployment/orders CHAOS_LATENCY_MS=3000
+expected_causes:
+- category: slow_dependency
+  components:
+  - orders
+keywords:
+- latency
+- trace
+- orders
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: orders
+- tool: restart
+  target: orders

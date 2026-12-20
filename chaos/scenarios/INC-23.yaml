@@ -1,0 +1,7 @@
+id: INC-23
+title: Wrong readiness probe path on gateway
+inject:
+  - {op: set_readiness_path, target: gateway, path: /readyz}
+restore:
+  - {op: set_readiness_path, target: gateway, path: /ready}
+expected_alerts: [PodNotReady]

@@ -1,0 +1,20 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-14
+family: INC-02
+title: Bad deploy of gateway (image with a bug)
+description: A new gateway image that returns 500 on the business endpoint was rolled out; 5xx rise right after
+  the rollout.
+injection: kubectl set image deployment/gateway gateway=opspilot-gateway:buggy
+expected_causes:
+- category: bad_deploy
+  components:
+  - gateway
+keywords:
+- rollout
+- revision
+- buggy
+- 5xx
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: gateway

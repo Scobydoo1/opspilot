@@ -81,9 +81,6 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         short = await chaos.apply_chaos(settings)
         if short is not None:
             return short
-        payload = order.model_dump()
-        if settings.app_variant == "buggy":
-            chaos.buggy_process(payload)
         rid = obs.request_id_var.get()
         try:
             order_id = await run_in_threadpool(insert_order, order.item, order.amount, rid)
@@ -99,7 +96,12 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             if r.status_code >= 500:
                 raise httpx.HTTPStatusError(f"payments returned {r.status_code}", request=r.request, response=r)
             if r.status_code == 201:
-                status = r.json().get("status", "APPROVED")
+                payment = r.json()
+                status = payment.get("status", "APPROVED")
+                if settings.app_variant == "buggy":
+                    # bad deploy: reads a field payments never returns (after the
+                    # payment call, so payments still sees traffic - INC-12)
+                    chaos.buggy_process(payment)
         except httpx.HTTPError as exc:
             obs.log.error("downstream call failed", extra={"error": obs.fmt_exc(exc)})
             await _safe_set_status(set_status, order_id, "FAILED")

@@ -1,0 +1,7 @@
+id: INC-15
+title: Wrong DB_HOST on payments
+inject:
+  - {op: set_env, target: payments, env: {DB_HOST: postgres-db}}
+restore:
+  - {op: set_env, target: payments, env: {DB_HOST: postgres}}
+expected_alerts: [PodRestartLoop]

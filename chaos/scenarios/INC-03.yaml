@@ -1,0 +1,7 @@
+id: INC-03
+title: Wrong DB_HOST on orders
+inject:
+  - {op: set_env, target: orders, env: {DB_HOST: postgres-db}}
+restore:
+  - {op: set_env, target: orders, env: {DB_HOST: postgres}}
+expected_alerts: [PodRestartLoop]

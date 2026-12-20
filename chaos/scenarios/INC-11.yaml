@@ -1,0 +1,7 @@
+id: INC-11
+title: 'False alarm: HighLatencyP95 threshold set to 0.01'
+inject:
+  - {op: set_alert_threshold, alert: HighLatencyP95, value: 0.01}
+restore:
+  - {op: reset_alert_thresholds}
+expected_alerts: [HighLatencyP95]

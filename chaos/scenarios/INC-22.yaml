@@ -1,0 +1,7 @@
+id: INC-22
+title: Wrong readiness probe path on payments
+inject:
+  - {op: set_readiness_path, target: payments, path: /readyz}
+restore:
+  - {op: set_readiness_path, target: payments, path: /ready}
+expected_alerts: [PodNotReady]

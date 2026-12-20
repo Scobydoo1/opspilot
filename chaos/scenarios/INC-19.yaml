@@ -1,0 +1,9 @@
+id: INC-19
+title: CPU saturation on payments under load
+inject:
+  - {op: set_resources, target: payments, cpu_limit: 100m}
+  - {op: start_load, rps: 80}
+restore:
+  - {op: stop_load}
+  - {op: set_resources, target: payments, cpu_limit: 1000m}
+expected_alerts: [HighLatencyP95]

@@ -170,13 +170,14 @@ def _cpu_curve(rps_per_pod: float, per_request: float, limit: float, idle: float
     util = demand / limit if limit > 0 else 0.0
     if util <= 0.8:
         return demand, 0.0, 1.0
-    return min(demand, limit), min(0.99, 1 - 0.8 / util), 1 + 12 * (util - 0.8)
+    return min(demand, limit), min(0.99, 1 - 0.8 / util), 1 + 25 * (util - 0.8)
 
 
 def _pool_demand(pods: int, rps: float, pool: int) -> int:
     if pods <= 0:
         return 0
-    per_pod = min(pool, 1 + math.ceil((rps / pods) / 5))
+    # one connection per pod at light load, one more per 20 rps a pod serves
+    per_pod = min(pool, 1 + int((rps / pods) // 20))
     return pods * per_pod
 
 
@@ -253,27 +254,35 @@ def analyze(state: SimState) -> Analysis:
     metrics: dict[str, ServiceMetrics] = {}
     business = {name: 0.0 for name in APP_NAMES}
 
-    def own_failure(name: str) -> tuple[float, str | None]:
+    def own_failure(name: str) -> tuple[float, float, str | None]:
+        """(failure before the downstream call, failure after it, kind)."""
         active = w[name].active
-        if is_buggy(active):
-            return 1.0, "buggy"
         rate = min(1.0, max(0.0, _env_float(active["env"], "CHAOS_ERROR_RATE")))
-        fail, kind = rate, ("chaos_error" if rate > 0 else None)
+        pre, kind = rate, ("chaos_error" if rate > 0 else None)
         if name in DB_CLIENTS and exhaustion > 0:
-            fail = 1 - (1 - fail) * (1 - exhaustion)
+            pre = 1 - (1 - pre) * (1 - exhaustion)
             kind = kind or "conn_exhausted"
-        return fail, kind
+        post = 0.0
+        if is_buggy(active):
+            kind = "buggy"
+            # the orders bug reads the payments response; elsewhere it fails up front
+            if name == "orders":
+                post = 1.0
+            else:
+                pre = 1.0
+        return pre, post, kind
 
     business["gateway"] = traffic if ready_count["gateway"] > 0 else 0.0
-    g_fail, g_kind = own_failure("gateway")
+    g_fail, _, g_kind = own_failure("gateway")
     business["orders"] = business["gateway"] * (1 - g_fail) if ready_count["orders"] > 0 else 0.0
-    o_fail, o_kind = own_failure("orders")
-    business["payments"] = business["orders"] * (1 - o_fail) if ready_count["payments"] > 0 else 0.0
-    p_fail, p_kind = own_failure("payments")
+    o_pre, o_post, o_kind = own_failure("orders")
+    o_fail = 1 - (1 - o_pre) * (1 - o_post)
+    business["payments"] = business["orders"] * (1 - o_pre) if ready_count["payments"] > 0 else 0.0
+    p_fail, _, p_kind = own_failure("payments")
 
-    payments_unreachable = business["orders"] * (1 - o_fail) > 0 and ready_count["payments"] == 0
+    payments_unreachable = business["orders"] * (1 - o_pre) > 0 and ready_count["payments"] == 0
     p_seen = 1.0 if payments_unreachable else p_fail
-    o_total = 1 - (1 - o_fail) * (1 - p_seen)
+    o_total = 1 - (1 - o_pre) * (1 - p_seen) * (1 - o_post)
     orders_unreachable = business["gateway"] * (1 - g_fail) > 0 and ready_count["orders"] == 0
     o_seen = 1.0 if orders_unreachable else o_total
     g_total = 1 - (1 - g_fail) * (1 - o_seen)

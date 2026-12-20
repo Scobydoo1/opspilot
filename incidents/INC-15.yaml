@@ -1,0 +1,19 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-15
+family: INC-03
+title: Wrong DB_HOST on payments
+description: payments was redeployed with DB_HOST=postgres-db; the new pod cannot reach the database at startup
+  and crash-loops while the old pod keeps serving.
+injection: kubectl set env deployment/payments DB_HOST=postgres-db
+expected_causes:
+- category: config_error
+  components:
+  - payments
+keywords:
+- DB_HOST
+- CrashLoopBackOff
+- database connection failed
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: payments

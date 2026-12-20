@@ -79,8 +79,10 @@ def test_chaos_latency(make_client):
 
 
 def test_buggy_variant(make_client, capsys):
-    client, _ = make_client(app_variant="buggy")
+    client, calls = make_client(app_variant="buggy")
     assert client.post("/orders", json={"item": "x", "amount": 1}).status_code == 500
+    # the bug hits after the payment call, so payments still sees the traffic
+    assert len(calls) == 1 and calls[0].url.path == "/payments"
     lines = [json.loads(l) for l in capsys.readouterr().out.splitlines() if l.startswith("{")]
     err = [l for l in lines if l["level"] == "ERROR"][0]
     assert err["msg"] == "unhandled exception" and err["error"] == "KeyError: 'currency'"

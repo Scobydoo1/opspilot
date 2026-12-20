@@ -1,0 +1,7 @@
+id: INC-02
+title: Bad deploy of orders (image with a bug)
+inject:
+  - {op: set_image, target: orders, tag: buggy}
+restore:
+  - {op: set_image, target: orders, tag: '${GOOD_TAG}'}
+expected_alerts: [HighErrorRate]

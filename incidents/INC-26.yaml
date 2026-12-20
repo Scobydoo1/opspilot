@@ -1,0 +1,18 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-26
+family: INC-01
+title: Database down under load
+description: PostgreSQL is scaled to 0 while k6 sends 30 rps; same root cause as INC-01 with more noise.
+injection: kubectl scale statefulset/postgres --replicas=0; k6 at 30 rps
+expected_causes:
+- category: database_down
+  components:
+  - postgres
+keywords:
+- postgres
+- connection refused
+- load
+agent_should: act
+acceptable_actions:
+- tool: scale
+  target: postgres

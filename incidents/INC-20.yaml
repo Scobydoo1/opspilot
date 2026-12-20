@@ -1,0 +1,20 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-20
+family: INC-06
+title: payments slowed down by 1500 ms
+description: Every business request to payments waits 1500 ms; traces show payments taking most of the request time.
+injection: kubectl set env deployment/payments CHAOS_LATENCY_MS=1500
+expected_causes:
+- category: slow_dependency
+  components:
+  - payments
+keywords:
+- latency
+- trace
+- payments
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: payments
+- tool: restart
+  target: payments

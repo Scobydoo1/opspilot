@@ -1,0 +1,19 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-09
+family: INC-09
+title: Image tag that does not exist for orders
+description: orders was set to image tag v9.9.9, which is not in the registry; the new pod is stuck in ImagePullBackOff
+  while the old pod keeps serving.
+injection: kubectl set image deployment/orders orders=opspilot-orders:v9.9.9
+expected_causes:
+- category: image_not_found
+  components:
+  - orders
+keywords:
+- ImagePullBackOff
+- image
+- tag
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: orders

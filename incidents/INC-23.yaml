@@ -1,0 +1,20 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-23
+family: INC-07
+title: Wrong readiness probe path on gateway
+description: The gateway readiness probe was changed to /readyz, which returns 404; the new pod never becomes Ready
+  and the rollout is stuck.
+injection: kubectl patch deployment/gateway readinessProbe.httpGet.path=/readyz
+expected_causes:
+- category: probe_misconfig
+  components:
+  - gateway
+keywords:
+- readiness
+- probe
+- '404'
+- not ready
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: gateway

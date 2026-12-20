@@ -1,0 +1,19 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-03
+family: INC-03
+title: Wrong DB_HOST on orders
+description: orders was redeployed with DB_HOST=postgres-db; the new pod cannot reach the database at startup and
+  crash-loops while the old pod keeps serving.
+injection: kubectl set env deployment/orders DB_HOST=postgres-db
+expected_causes:
+- category: config_error
+  components:
+  - orders
+keywords:
+- DB_HOST
+- CrashLoopBackOff
+- database connection failed
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: orders

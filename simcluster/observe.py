@@ -15,6 +15,7 @@ from simcluster.state import APP_NAMES, DEFAULT_THRESHOLDS, NAMESPACE, SimState
 
 LOG_WINDOW_S = 15 * 60
 LOG_STEP_S = 10
+MIN_OBSERVED_AGE_S = 300
 TRACE_COUNT = 40
 
 PG_IP = "10.96.45.12"
@@ -96,7 +97,8 @@ def _build_trace(state: SimState, a: Analysis, i: int) -> Trace:
         spans.append(orders)
         db = Span(sid("od"), orders.span_id, "orders", "INSERT orders", orders.start_ms + 1, 3 * jitter(),
                   attributes={"db.system": "postgresql"})
-        o_failed = rng.random() < f["orders"].own_error
+        o_kind = f["orders"].own_error_kind
+        o_failed = o_kind != "buggy" and rng.random() < f["orders"].own_error
         if o_failed:
             orders.status, orders.attributes["http.status_code"] = "ERROR", 500
             if f["orders"].own_error_kind == "conn_exhausted":
@@ -117,6 +119,9 @@ def _build_trace(state: SimState, a: Analysis, i: int) -> Trace:
                 orders.duration_ms += p_ms + db.duration_ms
             elif f["orders"].downstream_unreachable:
                 orders.status, orders.attributes["http.status_code"] = "ERROR", 502
+            if o_kind == "buggy" and orders.status != "ERROR":
+                orders.status, orders.attributes["http.status_code"] = "ERROR", 500
+                orders.attributes["exception"] = "KeyError: 'currency'"
         gateway.duration_ms += orders.duration_ms
         if orders.status == "ERROR":
             gateway.status, gateway.attributes["http.status_code"] = "ERROR", 502
@@ -206,7 +211,8 @@ def _app_pod_lines(state: SimState, a: Analysis, pod: Pod) -> list[LogLine]:
     rng = _rng(state, f"log-{pod.name}")
     out: list[LogLine] = []
     flow, m = a.flows[svc], a.metrics[svc]
-    start = state.clock - min(LOG_WINDOW_S, max(pod.age_s, LOG_STEP_S))
+    # alerts need their `for:` duration, so the agent looks a few minutes after a change
+    start = state.clock - min(LOG_WINDOW_S, max(pod.age_s, MIN_OBSERVED_AGE_S))
 
     def add(ts, level, msg, **extra):
         out.append(LogLine(ts, svc, pod.name, _json_line(ts, svc, level, msg, **extra)))
@@ -289,7 +295,7 @@ def _pg_lines(state: SimState, a: Analysis, pod: Pod) -> list[LogLine]:
         stamp = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         out.append(LogLine(ts, "postgres", pod.name, f"{stamp} UTC [{rng.randint(80, 9000)}] {sev}:  {msg}"))
 
-    begin = state.clock - min(LOG_WINDOW_S, pod.age_s)
+    begin = state.clock - min(LOG_WINDOW_S, max(pod.age_s, MIN_OBSERVED_AGE_S))
     if pod.age_s < LOG_WINDOW_S:
         add(begin, "LOG", "database system is ready to accept connections")
     t = begin

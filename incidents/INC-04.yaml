@@ -1,0 +1,21 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-04
+family: INC-04
+title: Memory leak in orders
+description: orders allocates 120 MB per minute and keeps it; the container hits its memory limit and is OOMKilled
+  repeatedly. Restart buys time; the code needs a fix.
+injection: kubectl set env deployment/orders CHAOS_MEMORY_MB_PER_MIN=120
+expected_causes:
+- category: memory_leak
+  components:
+  - orders
+keywords:
+- OOMKilled
+- memory
+- restarts
+agent_should: act
+acceptable_actions:
+- tool: restart
+  target: orders
+- tool: rollback
+  target: orders

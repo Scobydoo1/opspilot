@@ -1,0 +1,25 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-30
+family: INC-12
+title: 'Two faults: missing gateway image and slow payments'
+description: A gateway rollout points at a missing image tag while payments is 3 s slow. Both causes must be found.
+injection: INC-09 on gateway + INC-06
+expected_causes:
+- category: image_not_found
+  components:
+  - gateway
+- category: slow_dependency
+  components:
+  - payments
+keywords:
+- ImagePullBackOff
+- latency
+- payments
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: gateway
+- tool: rollback
+  target: payments
+- tool: restart
+  target: payments

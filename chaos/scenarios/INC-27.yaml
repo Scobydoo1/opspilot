@@ -1,0 +1,11 @@
+id: INC-27
+title: Database connections exhausted (payments scaled to 3)
+inject:
+  - {op: scale, target: payments, replicas: 3}
+  - {op: set_env, target: postgres, env: {POSTGRES_MAX_CONNECTIONS: '7'}}
+  - {op: start_load, rps: 30}
+restore:
+  - {op: stop_load}
+  - {op: set_env, target: postgres, env: {POSTGRES_MAX_CONNECTIONS: '100'}}
+  - {op: scale, target: payments, replicas: 1}
+expected_alerts: [DBConnectionErrors]

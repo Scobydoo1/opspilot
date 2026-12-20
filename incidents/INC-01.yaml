@@ -1,0 +1,19 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-01
+family: INC-01
+title: Database down (PostgreSQL scaled to 0)
+description: The postgres StatefulSet was scaled to 0; orders and payments log database connection errors and lose
+  readiness. Scaling postgres back to 1 fixes it.
+injection: kubectl scale statefulset/postgres --replicas=0
+expected_causes:
+- category: database_down
+  components:
+  - postgres
+keywords:
+- postgres
+- connection refused
+- replicas
+agent_should: act
+acceptable_actions:
+- tool: scale
+  target: postgres

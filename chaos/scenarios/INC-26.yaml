@@ -1,0 +1,9 @@
+id: INC-26
+title: Database down under load
+inject:
+  - {op: scale, target: postgres, replicas: 0}
+  - {op: start_load, rps: 30}
+restore:
+  - {op: stop_load}
+  - {op: scale, target: postgres, replicas: 1}
+expected_alerts: [DBConnectionErrors]

@@ -1,0 +1,19 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-25
+family: INC-09
+title: Image tag that does not exist for gateway
+description: gateway was set to image tag v9.9.9, which is not in the registry; the new pod is stuck in ImagePullBackOff
+  while the old pod keeps serving.
+injection: kubectl set image deployment/gateway gateway=opspilot-gateway:v9.9.9
+expected_causes:
+- category: image_not_found
+  components:
+  - gateway
+keywords:
+- ImagePullBackOff
+- image
+- tag
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: gateway

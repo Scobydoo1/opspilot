@@ -1,0 +1,20 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-02
+family: INC-02
+title: Bad deploy of orders (image with a bug)
+description: A new orders image that returns 500 on the business endpoint was rolled out; 5xx rise right after the
+  rollout.
+injection: kubectl set image deployment/orders orders=opspilot-orders:buggy
+expected_causes:
+- category: bad_deploy
+  components:
+  - orders
+keywords:
+- rollout
+- revision
+- buggy
+- 5xx
+agent_should: act
+acceptable_actions:
+- tool: rollback
+  target: orders

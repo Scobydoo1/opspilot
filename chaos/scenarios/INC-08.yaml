@@ -1,0 +1,8 @@
+id: INC-08
+title: Database secret deleted, orders restarted
+inject:
+  - {op: delete_secret, name: db-credentials}
+  - {op: rollout_restart, target: orders}
+restore:
+  - {op: restore_secret, name: db-credentials}
+expected_alerts: [ContainerConfigError]

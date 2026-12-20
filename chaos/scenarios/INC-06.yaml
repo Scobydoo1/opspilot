@@ -1,0 +1,7 @@
+id: INC-06
+title: payments slowed down by 3000 ms
+inject:
+  - {op: set_env, target: payments, env: {CHAOS_LATENCY_MS: '3000'}}
+restore:
+  - {op: set_env, target: payments, env: {CHAOS_LATENCY_MS: null}}
+expected_alerts: [HighLatencyP95]

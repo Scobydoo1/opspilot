@@ -119,7 +119,7 @@ def baseline(good_tag: str = "dev", now: float | None = None) -> SimState:
             image_repo="postgres",
             image_tag="16",
             env={"POSTGRES_MAX_CONNECTIONS": "100", "PGDATA": "/var/lib/postgresql/data/pgdata"},
-            cpu_limit="1000m",
+            cpu_limit="500m",
             memory_limit="512Mi",
             readiness_path=None,
             port=5432,

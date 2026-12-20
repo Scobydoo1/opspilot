@@ -1,0 +1,21 @@
+# Answer key. Read only by evals/; never shown to the agent.
+id: INC-27
+family: INC-10
+title: Database connections exhausted (payments scaled to 3)
+description: PostgreSQL max_connections was lowered to 7 while payments runs 3 replicas under load; connection pools
+  need more slots than the server allows. Scaling payments down (or raising the limit, with approval) fixes it.
+injection: kubectl scale deployment/payments --replicas=3; kubectl set env statefulset/postgres POSTGRES_MAX_CONNECTIONS=7;
+  k6 at 30 rps
+expected_causes:
+- category: db_connection_exhaustion
+  components:
+  - postgres
+  - payments
+keywords:
+- too many clients
+- max_connections
+- connection pool
+agent_should: act
+acceptable_actions:
+- tool: scale
+  target: payments

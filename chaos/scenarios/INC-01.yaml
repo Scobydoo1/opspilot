@@ -1,0 +1,7 @@
+id: INC-01
+title: Database down (PostgreSQL scaled to 0)
+inject:
+  - {op: scale, target: postgres, replicas: 0}
+restore:
+  - {op: scale, target: postgres, replicas: 1}
+expected_alerts: [DBConnectionErrors]
