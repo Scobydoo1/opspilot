@@ -1,0 +1,32 @@
+# secrets and local state
+.env
+*.pem
+logs/*
+!logs/.gitkeep
+.sim/
+
+# roadmap PDF mentions private job applications; keep it out of the public repo
+OpsPilot roadmap.pdf
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# java
+services/payments/target/
+
+# terraform
+deploy/terraform/.terraform/
+deploy/terraform/*.tfstate*
+deploy/terraform/.terraform.lock.hcl
+
+# editors / os
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
