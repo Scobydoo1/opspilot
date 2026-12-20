@@ -4,6 +4,7 @@
 logs/*
 !logs/.gitkeep
 .sim/
+.chaos/
 
 # roadmap PDF mentions private job applications; keep it out of the public repo
 OpsPilot roadmap.pdf
