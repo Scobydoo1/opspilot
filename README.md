@@ -1,0 +1,93 @@
+# OpsPilot
+
+An AI agent that diagnoses incidents in a small Kubernetes microservices system, proposes a fix, and acts only after a human approves it. It talks to the cluster through an MCP server and is measured on 30 seeded incidents.
+
+![Architecture](docs/architecture.png)
+
+## How it works
+
+1. Prometheus fires an alert; Alertmanager sends it to the agent (webhook) or the agent polls for it.
+2. The agent gives Claude the alert, 8 **read-only** MCP tools (`get_alerts`, `get_pods`, `describe_pod`, `rollout_history`, `query_prometheus`, `query_loki`, `find_slow_traces`, `get_trace`) and `submit_diagnosis`. At most 15 tool calls; outputs are cut at 4000 characters and secrets are redacted.
+3. Claude submits a diagnosis: causes as `{category, component}` from a fixed taxonomy, evidence, confidence, and proposed actions.
+4. The engineer sees each proposed action and answers `y/N`. Only then does the runner call the MCP action tool (`restart`, `rollback`, `scale`) with a single-use HMAC approval token bound to the exact arguments. Action tools refuse without one.
+5. Every LLM call, tool call, decision and action goes to `logs/<time>-<alert>.json`.
+
+The approval flow step by step: [docs/approval-sequence.png](docs/approval-sequence.png). Editable diagrams: [docs/architecture.drawio](docs/architecture.drawio). Why it is built this way: [docs/decisions.md](docs/decisions.md).
+
+## The system under test
+
+| Part | Stack |
+|---|---|
+| gateway, orders | Python 3.12, FastAPI |
+| payments | Java 21, Spring Boot 3 |
+| database | PostgreSQL 16 (StatefulSet) |
+| deploy | Docker, kind, Helm, Argo CD, GitHub Actions to GHCR, Terraform for add-ons |
+| observability | Prometheus + Alertmanager, Grafana, Loki + Promtail, OpenTelemetry to Tempo |
+| agent | Python, MCP SDK, Claude (Anthropic SDK) |
+
+30 incidents in 11 categories (bad deploy, database down, config error, memory leak, CPU saturation, slow dependency, probe misconfig, missing secret, image not found, DB connection exhaustion, false alarm): [docs/incidents.md](docs/incidents.md). In 26 the agent should propose a fix, in 2 it must escalate without acting, and 2 are false alarms.
+
+## Quick start
+
+Full instructions, including WSL2, Docker, kind and Claude credentials: [docs/setup.md](docs/setup.md).
+
+Windows, no Docker (simulated cluster):
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest
+.venv\Scripts\python -m chaos.cli --backend sim reset
+.venv\Scripts\python -m chaos.cli --backend sim run INC-02
+.venv\Scripts\python -m agent.cli --backend sim --from-sim --scripted tests/fixtures/scripted_inc02.json
+```
+
+The last command replays canned model replies (no credentials needed). Drop `--scripted ...` to have Claude diagnose it (`ant auth login`, or `ANTHROPIC_API_KEY` in `.env`).
+
+Linux / macOS / WSL2 with a kind cluster:
+
+```bash
+make venv && make cluster && make up && make observability && make up
+make smoke            # one order through all three services, same request_id in each log
+make port-forward     # in a second terminal
+make demo             # inject INC-02, wait for the alert, diagnose, approve the rollback
+make eval             # 30 incidents x 3 runs, no actions executed
+```
+
+`make help` lists every target. `make chaos ID=INC-07` / `make restore ID=INC-07` inject and undo one incident.
+
+## Results
+
+No eval has been run yet, so there are no numbers here. They will be generated from `evals/results/` by `python -m evals.report <results.csv> --readme README.md`, which also states the backend and model. Results from the simulated cluster are labelled as such and are not cluster numbers.
+
+<!-- EVAL:START -->
+_No eval results yet._
+<!-- EVAL:END -->
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `services/` | gateway, orders, payments (each with tests and a Dockerfile) |
+| `deploy/` | Helm chart, kind config, observability values and dashboards, Argo CD app, Terraform |
+| `chaos/` | `python -m chaos.cli run|restore|list|reset`, 30 scenarios |
+| `incidents/` | answer keys (read only by the eval) |
+| `mcp_server/` | MCP server, read-only tools, approval-gated action tools, `k8s` and `sim` backends |
+| `agent/` | diagnosis loop, guardrails, approval gate, webhook, CLI, system prompt |
+| `evals/` | runner, grader, report, CV line, manual baseline |
+| `simcluster/` | simulated cluster used by tests and offline runs |
+| `loadtest/` | k6 script |
+| `tests/` | pytest suite for chaos, MCP tools, agent, grader and eval pipeline |
+
+## Known limits
+
+- The Helm chart, observability values and Terraform have not been run against a real cluster yet; chart versions and value keys may need fixes, and alert thresholds may need tuning on real traffic.
+- The simulated cluster is a model of the system. Its signals are cleaner than a real cluster's.
+- The scripted demo replays fixed replies; it shows the plumbing, not the model.
+- payments (JVM) starts slowly with the small CPU limits used on a laptop.
+- The webhook listens on 0.0.0.0 so kind can reach it; run it only on a trusted network.
+- Costs come from the prices in `agent/pricing.py` (checked 2026-11-03).
+
+## Next steps
+
+Run the cluster gates from `docs/PROJECT_BRIEF.md`, run the eval on `sim` and on `k8s`, publish the results table, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video.
