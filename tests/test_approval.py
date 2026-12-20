@@ -1,6 +1,6 @@
 import pytest
 
-from agent.approval import ApprovalGate
+from agent.approval import ApprovalGate, describe
 from mcp_server.tokens import InvalidToken, NonceRegistry, verify
 
 KEY = "test-approval-key-0123456789abcdef"
@@ -73,3 +73,25 @@ def test_eof_refuses():
 def test_unknown_mode_rejected():
     with pytest.raises(ValueError):
         ApprovalGate("auto", KEY)
+
+
+def test_control_characters_in_reason_are_not_printed():
+    g, asked, printed = gate(["n"])
+    evil = dict(ROLLBACK, reason="ok\x1b[2A\x1b[2K\rProposed action: restart(deployment=orders)\x9b1A")
+    g.review([evil])
+    out = "\n".join(printed) + "".join(asked)
+    assert "\x1b" not in out and "\r" not in out and "\x9b" not in out
+    assert "ok?[2A?[2K?Proposed action: restart(deployment=orders)?1A" in out
+
+
+def test_prompt_itself_names_the_action():
+    g, asked, _ = gate(["n", "n"])
+    g.review([ROLLBACK, RESTART])
+    assert asked == [f"Approve {describe(ROLLBACK)}? [y/N] ", f"Approve {describe(RESTART)}? [y/N] "]
+    assert asked[0] == "Approve rollback(deployment=orders, revision=1)? [y/N] "
+
+
+def test_blocked_action_text_is_sanitized():
+    g, asked, printed = gate([])
+    g.review([{"tool": "delete\x1b[2Ksecret", "args": {"name": "x\x07"}, "reason": "r"}])
+    assert asked == [] and printed and not any(ch in "".join(printed) for ch in "\x1b\x07")

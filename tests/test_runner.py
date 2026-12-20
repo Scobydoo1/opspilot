@@ -6,7 +6,7 @@ from pathlib import Path
 
 from agent.cli import main as agent_main
 from agent.llm import ScriptedLLM
-from agent.runner import handle_alert
+from agent.runner import format_diagnosis, handle_alert
 from agent.tool_client import MCPTools
 from chaos.executor import SimExecutor
 from chaos.scenarios import load_scenario
@@ -79,3 +79,15 @@ def test_cli_scripted_demo(sim_store, approval_key, tmp_path, monkeypatch, capsy
     out = capsys.readouterr().out
     assert code == 0 and "bad_deploy" in out and "rolled back" in out
     assert observe.is_healthy(sim_store.load())
+
+
+def test_format_diagnosis_strips_control_characters():
+    esc = "\x1b[2K\r"
+    d = {"summary": f"sum{esc}", "confidence": 0.5, "stopped": "submitted",
+         "causes": [{"category": "bad_deploy", "component": "orders", "explanation": f"exp{esc}"}],
+         "evidence": [f"ev{esc}"], "escalate": True, "escalation_reason": f"esc{esc}",
+         "proposed_actions": [{"tool": "restart", "args": {"deployment": "orders"}, "reason": f"why{esc}"}]}
+    out = format_diagnosis(d)
+    assert "\x1b" not in out and "\r" not in out
+    for word in ("sum?[2K?", "exp?[2K?", "ev?[2K?", "esc?[2K?", "why?[2K?"):
+        assert word in out

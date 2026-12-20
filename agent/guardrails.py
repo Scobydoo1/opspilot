@@ -79,6 +79,18 @@ def redact(text: str) -> str:
     return text
 
 
+# ------------------------------------------------------------------ terminal output
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+
+
+def printable(text) -> str:
+    """Model-written text made safe to print to the approver's terminal: every
+    C0/C1 control character except newline (ESC, CR, backspace, CSI, ...) becomes
+    '?', so the text cannot move the cursor or overwrite the lines a human reads
+    before typing y."""
+    return _CONTROL.sub("?", text if isinstance(text, str) else str(text))
+
+
 def redact_obj(obj):
     if isinstance(obj, str):
         return redact(obj)

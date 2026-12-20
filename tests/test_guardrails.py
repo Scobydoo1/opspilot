@@ -1,7 +1,7 @@
 import pytest
 
-from agent.guardrails import (ACTION_TOOLS, READ_ONLY_TOOLS, BudgetExceeded, CallBudget, check_tool_call, redact,
-                              redact_obj, validate_action)
+from agent.guardrails import (ACTION_TOOLS, READ_ONLY_TOOLS, BudgetExceeded, CallBudget, check_tool_call, printable,
+                              redact, redact_obj, validate_action)
 
 
 def test_tool_sets_are_disjoint():
@@ -87,3 +87,17 @@ def test_redact_obj_recurses():
     obj = {"a": ["password=x1y2"], "b": {"c": "token: t0k3n"}, "n": 3}
     out = redact_obj(obj)
     assert "x1y2" not in str(out) and "t0k3n" not in str(out) and out["n"] == 3
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("ok\x1b[2A\x1b[2K\rProposed", "ok?[2A?[2K?Proposed"),  # ESC, CR
+    ("bell\x07 back\x08 tab\t del\x7f", "bell? back? tab? del?"),
+    ("c1 csi \x9b2J nel \x85", "c1 csi ?2J nel ?"),
+])
+def test_printable_replaces_control_characters(raw, expected):
+    assert printable(raw) == expected
+
+
+def test_printable_keeps_newlines_and_text():
+    assert printable("line 1\nline 2: p95 3.1 s -> café") == "line 1\nline 2: p95 3.1 s -> café"
+    assert printable(None) == "None" and printable(3) == "3"

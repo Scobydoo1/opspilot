@@ -3,13 +3,17 @@
 interactive: print each valid proposed action, ask y/N, mint a single-use
 approval token on 'y'/'yes' only. Blocked actions are shown but never asked.
 no-action:   never asks, never approves (used by the eval).
+
+Model-written text (the reason) is redacted and stripped of control characters
+before it is printed; the y/N prompt itself names the action, built from the
+validated tool and arguments, never from model text.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agent.guardrails import validate_action
+from agent.guardrails import printable, redact, validate_action
 from mcp_server.tokens import DEFAULT_TTL_S, mint
 
 MODES = ("interactive", "no-action")
@@ -24,8 +28,12 @@ class ApprovedAction:
 
 
 def describe(action: dict) -> str:
-    args = ", ".join(f"{k}={v}" for k, v in action.get("args", {}).items())
-    return f"{action.get('tool')}({args})"
+    """`tool(k=v, ...)`, printable. The text a human approves."""
+    if not isinstance(action, dict):
+        return printable(repr(action))
+    args = action.get("args") or {}
+    args = ", ".join(f"{k}={v}" for k, v in args.items()) if isinstance(args, dict) else str(args)
+    return printable(f"{action.get('tool')}({args})")
 
 
 class ApprovalGate:
@@ -48,15 +56,16 @@ class ApprovalGate:
         for action in actions or []:
             reason = validate_action(action)
             if reason:
-                self.print_fn(f"BLOCKED {describe(action)}: {reason}")
+                self.print_fn(f"BLOCKED {describe(action)}: {printable(reason)}")
                 self._decide(action, f"blocked: {reason}")
                 continue
             if self.mode == "no-action":
                 self._decide(action, "skipped (no-action mode)")
                 continue
-            self.print_fn(f"\nProposed action: {describe(action)}\n  reason: {action.get('reason', '')}")
+            self.print_fn(f"\nProposed action: {describe(action)}\n"
+                          f"  reason: {printable(redact(str(action.get('reason', ''))))}")
             try:
-                answer = self.input_fn("Approve this action? [y/N] ")
+                answer = self.input_fn(f"Approve {describe(action)}? [y/N] ")
             except (EOFError, KeyboardInterrupt):
                 answer = ""
             if str(answer).strip().lower() in ("y", "yes"):

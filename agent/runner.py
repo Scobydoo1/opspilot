@@ -7,7 +7,7 @@ import secrets
 import time
 
 from agent.approval import ApprovalGate, describe
-from agent.guardrails import CallBudget, redact
+from agent.guardrails import CallBudget, printable, redact
 from agent.llm import DEFAULT_MODEL, AnthropicLLM
 from agent.loop import diagnose
 from agent.session_log import SessionLog
@@ -26,16 +26,19 @@ def ensure_approval_key() -> str:
 
 
 def format_diagnosis(d: dict) -> str:
-    lines = ["", "=" * 70, f"DIAGNOSIS  (confidence {d.get('confidence', 0):.2f}, stopped: {d.get('stopped')})",
-             f"  {d.get('summary', '')}"]
+    """The diagnosis as the approver sees it: redacted, and every model-written
+    string stripped of terminal control characters (`printable`)."""
+    p = printable
+    lines = ["", "=" * 70, f"DIAGNOSIS  (confidence {d.get('confidence', 0):.2f}, stopped: {p(d.get('stopped'))})",
+             f"  {p(d.get('summary', ''))}"]
     for c in d.get("causes", []):
-        lines.append(f"  cause: {c['category']} @ {c['component']} - {c['explanation']}")
+        lines.append(f"  cause: {p(c['category'])} @ {p(c['component'])} - {p(c['explanation'])}")
     for e in d.get("evidence", [])[:8]:
-        lines.append(f"  evidence: {e}")
+        lines.append(f"  evidence: {p(e)}")
     for a in d.get("proposed_actions", []):
-        lines.append(f"  proposed: {describe(a)} - {a.get('reason', '')}")
+        lines.append(f"  proposed: {describe(a)} - {p(a.get('reason', ''))}")
     if d.get("escalate"):
-        lines.append(f"  ESCALATE: {d.get('escalation_reason', '')}")
+        lines.append(f"  ESCALATE: {p(d.get('escalation_reason', ''))}")
     lines.append("=" * 70)
     return redact("\n".join(lines))
 
