@@ -22,6 +22,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from agent.alertsource import active_alerts, wait_for_alerts
 from agent.guardrails import CallBudget
 from agent.llm import DEFAULT_EVAL_MODEL, AnthropicLLM, ScriptedLLM
 from agent.loop import PROMPT_PATH
@@ -120,27 +121,11 @@ class K8sEnv:
             self.executor.apply(op)
 
     def _alerts(self) -> list[dict]:
-        resp = self.http.get(f"{self.am}/api/v2/alerts", params={"active": "true", "silenced": "false",
-                                                                 "inhibited": "false",
-                                                                 "filter": 'namespace="opspilot"'})
-        resp.raise_for_status()
-        return resp.json()
+        return active_alerts(self.http, self.am)
 
     def wait_alert(self, scenario, timeout_s: float) -> dict | None:
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            try:
-                alerts = self._alerts()
-            except Exception:
-                alerts = []
-            if any(a.get("labels", {}).get("alertname") in scenario.expected_alerts for a in alerts):
-                return {"version": "4", "status": "firing", "receiver": "opspilot-agent",
-                        "groupKey": f"eval-{scenario.id}-{int(time.time())}", "commonLabels": {"namespace": "opspilot"},
-                        "alerts": [{"status": "firing", "labels": a.get("labels", {}),
-                                    "annotations": a.get("annotations", {}), "startsAt": a.get("startsAt"),
-                                    "fingerprint": a.get("fingerprint")} for a in alerts]}
-            time.sleep(self.poll_s)
-        return None
+        return wait_for_alerts(self.am, scenario.expected_alerts, timeout_s=timeout_s, poll_s=self.poll_s,
+                               http=self.http)
 
     def _pods_ready(self) -> bool:
         argv = ["kubectl", "-n", "opspilot"] + (["--context", self.executor.context] if self.executor.context else [])

@@ -1,0 +1,4 @@
+# Everything needed to run the tooling and all Python tests
+-e .[dev]
+-r services/gateway/requirements.txt
+-r services/orders/requirements.txt

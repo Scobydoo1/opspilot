@@ -55,6 +55,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend", default=os.environ.get("OPSPILOT_BACKEND", "sim"), choices=["k8s", "sim"])
     parser.add_argument("--alert-file", help="Alertmanager webhook JSON to diagnose")
     parser.add_argument("--from-sim", action="store_true", help="build the alert from the simulated cluster")
+    parser.add_argument("--from-alertmanager", action="store_true",
+                        help="wait for a firing alert in Alertmanager (ALERTMANAGER_URL) and diagnose it")
+    parser.add_argument("--alert-timeout", type=float, default=480)
     parser.add_argument("--mode", default="interactive", choices=["interactive", "no-action"])
     parser.add_argument("--model", default=os.environ.get("LLM_MODEL"))
     parser.add_argument("--effort", default=os.environ.get("LLM_EFFORT", "medium"))
@@ -89,10 +92,17 @@ def main(argv: list[str] | None = None) -> int:
         if alert["status"] != "firing":
             print("no alerts are firing in the simulated cluster; inject one with: python -m chaos.cli run INC-02")
             return 1
+    elif args.from_alertmanager:
+        from agent.alertsource import wait_for_alerts
+
+        alert = wait_for_alerts(timeout_s=args.alert_timeout, print_fn=print)
+        if alert is None:
+            print(f"no alert fired within {args.alert_timeout:.0f} s")
+            return 1
     elif args.alert_file:
         alert = json.loads(Path(args.alert_file).read_text(encoding="utf-8"))
     else:
-        parser.error("give --alert-file or --from-sim (or use `serve`)")
+        parser.error("give --alert-file, --from-sim or --from-alertmanager (or use `serve`)")
 
     with _tools(args) as tools:
         result = handle_alert(alert, mode=args.mode, backend_name=args.backend, llm=_llm(args), tools=tools,

@@ -1,0 +1,139 @@
+# OpsPilot - Linux / macOS / WSL2. On Windows without make, see "Commands (Windows)" in README.md.
+SHELL := bash
+.SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+CLUSTER   ?= opspilot
+CONTEXT   ?= kind-$(CLUSTER)
+NS        ?= opspilot
+OBS_NS    ?= observability
+TAG       ?= dev
+PY        ?= python3
+ID        ?= INC-02
+RUNS      ?= 3
+SERVICES  := gateway orders payments
+KUBECTL   := kubectl --context $(CONTEXT)
+HELM      := helm --kube-context $(CONTEXT)
+
+# chart versions: keep in step with deploy/terraform/variables.tf
+KPS_VERSION      ?= 67.9.0
+LOKI_VERSION     ?= 6.24.0
+PROMTAIL_VERSION ?= 6.16.6
+TEMPO_VERSION    ?= 1.14.0
+
+export OPSPILOT_BACKEND ?= k8s
+export KUBE_CONTEXT := $(CONTEXT)
+export IMAGE_TAG := $(TAG)
+
+.PHONY: help venv cluster cluster-delete images load secrets up down observability port-forward chaos restore \
+        agent demo sim-demo eval eval-sim test smoke lint
+
+help: ## list targets
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
+
+venv: ## create .venv with all Python dependencies
+	$(PY) -m venv .venv
+	.venv/bin/pip install -r requirements-dev.txt
+
+cluster: ## create the kind cluster "opspilot"
+	kind create cluster --config deploy/kind/kind-config.yaml
+
+cluster-delete: ## delete the kind cluster (asks first)
+	@read -r -p "Delete kind cluster '$(CLUSTER)' and everything in it? [y/N] " ok; [ "$$ok" = "y" ] || { echo aborted; exit 1; }
+	kind delete cluster --name $(CLUSTER)
+
+images: ## build dev and buggy images for the three services
+	@for s in $(SERVICES); do \
+	  docker build -t opspilot-$$s:$(TAG) services/$$s; \
+	  docker build --build-arg APP_VARIANT=buggy -t opspilot-$$s:buggy services/$$s; \
+	done
+
+load: images ## load the images into kind
+	@for s in $(SERVICES); do kind load docker-image --name $(CLUSTER) opspilot-$$s:$(TAG) opspilot-$$s:buggy; done
+
+secrets: ## create namespace and Secret db-credentials with random passwords (only if missing)
+	@$(KUBECTL) get namespace $(NS) >/dev/null 2>&1 || $(KUBECTL) create namespace $(NS)
+	@if $(KUBECTL) -n $(NS) get secret db-credentials >/dev/null 2>&1; then \
+	  echo "secret db-credentials already exists"; \
+	else \
+	  $(KUBECTL) -n $(NS) create secret generic db-credentials \
+	    --from-literal=postgres-password="$$(openssl rand -hex 16)" \
+	    --from-literal=orders-password="$$(openssl rand -hex 16)" \
+	    --from-literal=payments-password="$$(openssl rand -hex 16)" >/dev/null; \
+	  echo "created secret db-credentials (values never printed)"; \
+	fi
+
+up: load secrets ## build, load into kind, helm upgrade --install the app
+	$(HELM) upgrade --install opspilot deploy/helm/opspilot -n $(NS) \
+	  -f deploy/helm/opspilot/values-dev.yaml --set image.tag=$(TAG) --wait --timeout 10m
+	$(KUBECTL) -n $(NS) get pods
+
+down: ## helm uninstall the app (asks first; keeps the namespace and secret)
+	@read -r -p "Uninstall release 'opspilot' from namespace $(NS)? [y/N] " ok; [ "$$ok" = "y" ] || { echo aborted; exit 1; }
+	$(HELM) uninstall opspilot -n $(NS)
+
+observability: ## install kube-prometheus-stack, Loki, Promtail, Tempo into "observability"
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null
+	helm repo add grafana https://grafana.github.io/helm-charts >/dev/null
+	helm repo update >/dev/null
+	@$(KUBECTL) get namespace $(OBS_NS) >/dev/null 2>&1 || $(KUBECTL) create namespace $(OBS_NS)
+	$(HELM) upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version $(KPS_VERSION) \
+	  -n $(OBS_NS) -f deploy/observability/kube-prometheus-stack.yaml --wait --timeout 15m
+	$(HELM) upgrade --install loki grafana/loki --version $(LOKI_VERSION) -n $(OBS_NS) \
+	  -f deploy/observability/loki.yaml --wait --timeout 10m
+	$(HELM) upgrade --install promtail grafana/promtail --version $(PROMTAIL_VERSION) -n $(OBS_NS) \
+	  -f deploy/observability/promtail.yaml --wait --timeout 10m
+	$(HELM) upgrade --install tempo grafana/tempo --version $(TEMPO_VERSION) -n $(OBS_NS) \
+	  -f deploy/observability/tempo.yaml --wait --timeout 10m
+
+port-forward: ## forward Prometheus 9090, Alertmanager 9093, Grafana 3000, Loki 3100, Tempo 3200, gateway 8000
+	@trap 'kill 0' EXIT; \
+	$(KUBECTL) -n $(OBS_NS) port-forward svc/kube-prometheus-stack-prometheus 9090:9090 & \
+	$(KUBECTL) -n $(OBS_NS) port-forward svc/kube-prometheus-stack-alertmanager 9093:9093 & \
+	$(KUBECTL) -n $(OBS_NS) port-forward svc/kube-prometheus-stack-grafana 3000:80 & \
+	$(KUBECTL) -n $(OBS_NS) port-forward svc/loki 3100:3100 & \
+	$(KUBECTL) -n $(OBS_NS) port-forward svc/tempo 3200:3200 & \
+	$(KUBECTL) -n $(NS) port-forward svc/gateway 8000:8000 & \
+	echo "port-forwards running; Ctrl+C to stop"; wait
+
+chaos: ## inject an incident on the cluster: make chaos ID=INC-01
+	$(PY) -m chaos.cli --backend k8s --context $(CONTEXT) run $(ID)
+
+restore: ## undo an incident: make restore ID=INC-01
+	$(PY) -m chaos.cli --backend k8s --context $(CONTEXT) restore $(ID)
+
+agent: ## start the Alertmanager webhook + agent (asks y/n before any action)
+	$(PY) -m agent.cli serve --backend k8s
+
+demo: ## INC-02 end to end on the cluster: inject, wait for the alert, diagnose, approve
+	$(PY) -m chaos.cli --backend k8s --context $(CONTEXT) run INC-02
+	$(PY) -m agent.cli --backend k8s --from-alertmanager
+
+sim-demo: ## INC-02 end to end on the simulated cluster (needs Claude credentials)
+	$(PY) -m chaos.cli --backend sim reset
+	$(PY) -m chaos.cli --backend sim run INC-02
+	$(PY) -m agent.cli --backend sim --from-sim
+
+eval: ## run the 30-incident eval on the cluster (RUNS per incident)
+	$(PY) -m evals.run_eval --backend k8s --runs $(RUNS)
+
+eval-sim: ## run the 30-incident eval on the simulated cluster
+	$(PY) -m evals.run_eval --backend sim --runs $(RUNS)
+
+test: ## Python + Java tests
+	$(PY) -m pytest
+	mvn -q -B -f services/payments/pom.xml test
+
+smoke: ## POST an order through the cluster and find its request_id in the logs of all three services
+	@RID="smoke-$$(date +%s)"; \
+	$(KUBECTL) -n $(NS) port-forward svc/gateway 18000:8000 >/dev/null 2>&1 & PF=$$!; trap 'kill $$PF' EXIT; sleep 3; \
+	curl -sf -X POST localhost:18000/orders -H 'Content-Type: application/json' -H "X-Request-ID: $$RID" \
+	  -d '{"item":"widget","amount":9.5}' && echo; sleep 3; \
+	for s in $(SERVICES); do \
+	  if $(KUBECTL) -n $(NS) logs deploy/$$s --since=2m | grep -q "$$RID"; then echo "$$s: found $$RID"; \
+	  else echo "$$s: $$RID not found"; exit 1; fi; \
+	done
+
+lint: ## helm lint + terraform validate
+	helm lint deploy/helm/opspilot -f deploy/helm/opspilot/values-dev.yaml
+	terraform -chdir=deploy/terraform init -backend=false -input=false >/dev/null && terraform -chdir=deploy/terraform validate
