@@ -4,17 +4,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.hibernate.exception.JDBCConnectionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.jdbc.CannotGetJdbcConnectionException;
-import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,23 +22,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
-    private final Metrics metrics;
+    private final DbErrors dbErrors;
 
-    public ApiExceptionHandler(Metrics metrics) {
-        this.metrics = metrics;
+    public ApiExceptionHandler(DbErrors dbErrors) {
+        this.dbErrors = dbErrors;
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Object> handleAny(Exception ex) {
-        if (isDbConnectionFailure(ex)) {
-            metrics.dbConnectionError();
-            log.atError().addKeyValue("error", describeRoot(ex)).log("database connection failed");
+        if (DbErrors.isConnectionFailure(ex)) {
+            dbErrors.record(ex);
             return detail(HttpStatus.SERVICE_UNAVAILABLE, "database unavailable");
         }
-        if (ex instanceof IllegalStateException) {
-            log.atError().addKeyValue("error", describe(ex)).log("internal error");
+        if (ex instanceof PaymentProcessorException) {
+            log.atError().addKeyValue("error", DbErrors.describe(ex)).log("internal error");
         } else {
-            log.atError().addKeyValue("error", describe(ex)).log("unhandled exception");
+            log.atError().addKeyValue("error", DbErrors.describe(ex)).log("unhandled exception");
         }
         return detail(HttpStatus.INTERNAL_SERVER_ERROR, "internal error");
     }
@@ -75,36 +70,5 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static ResponseEntity<Object> detail(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(Map.of("detail", message));
-    }
-
-    static boolean isDbConnectionFailure(Throwable t) {
-        for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
-            if (c instanceof DataAccessResourceFailureException
-                    || c instanceof CannotCreateTransactionException
-                    || c instanceof CannotGetJdbcConnectionException
-                    || c instanceof JDBCConnectionException
-                    || c instanceof java.sql.SQLTransientConnectionException
-                    || (c instanceof java.sql.SQLException se && se.getSQLState() != null
-                            && (se.getSQLState().startsWith("08") || se.getSQLState().startsWith("53")))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    static Throwable rootCause(Throwable t) {
-        Throwable c = t;
-        while (c.getCause() != null && c.getCause() != c) {
-            c = c.getCause();
-        }
-        return c;
-    }
-
-    static String describe(Throwable t) {
-        return t.getClass().getSimpleName() + ": " + t.getMessage();
-    }
-
-    static String describeRoot(Throwable t) {
-        return describe(rootCause(t));
     }
 }

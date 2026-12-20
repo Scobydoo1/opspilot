@@ -18,11 +18,11 @@ public class PaymentsApplication {
         } catch (Throwable t) {
             // SpringApplication has already reported the failure; make the cause greppable
             // and exit non-zero so the orchestrator restarts the pod (CrashLoopBackOff).
-            if (ApiExceptionHandler.isDbConnectionFailure(t)) {
-                log.atError().addKeyValue("error", ApiExceptionHandler.describeRoot(t))
+            if (DbErrors.isConnectionFailure(t)) {
+                log.atError().addKeyValue("error", DbErrors.describeRoot(t))
                         .log("database connection failed");
             } else {
-                log.atError().addKeyValue("error", ApiExceptionHandler.describe(t)).log("startup failed");
+                log.atError().addKeyValue("error", DbErrors.describe(t)).log("startup failed");
             }
             System.exit(1);
         }

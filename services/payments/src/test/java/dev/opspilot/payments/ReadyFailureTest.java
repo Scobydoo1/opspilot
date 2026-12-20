@@ -41,7 +41,11 @@ class ReadyFailureTest {
         when(jdbc.queryForObject(anyString(), eq(Integer.class)))
                 .thenThrow(new DataAccessResourceFailureException("connection refused"));
         double before = registry.get("db.connection.errors").counter().count();
-        mvc.perform(get("/ready")).andExpect(status().isServiceUnavailable());
+        try (LogCapture logs = new LogCapture()) {
+            mvc.perform(get("/ready")).andExpect(status().isServiceUnavailable());
+            org.assertj.core.api.Assertions.assertThat(logs.errorOf("database connection failed"))
+                    .contains("connection refused");
+        }
         org.assertj.core.api.Assertions.assertThat(registry.get("db.connection.errors").counter().count())
                 .isEqualTo(before + 1);
     }

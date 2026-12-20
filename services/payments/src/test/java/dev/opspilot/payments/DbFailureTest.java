@@ -31,10 +31,13 @@ class DbFailureTest {
     void runtimeDbFailureGives503AndCountsError() throws Exception {
         when(repository.save(any())).thenThrow(new DataAccessResourceFailureException("connection refused"));
         double before = registry.get("db.connection.errors").counter().count();
-        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"order_id\": 1, \"amount\": 5}"))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.detail").value("database unavailable"));
+        try (LogCapture logs = new LogCapture()) {
+            mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"order_id\": 1, \"amount\": 5}"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.detail").value("database unavailable"));
+            assertThat(logs.errorOf("database connection failed")).contains("connection refused");
+        }
         assertThat(registry.get("db.connection.errors").counter().count()).isEqualTo(before + 1);
     }
 }

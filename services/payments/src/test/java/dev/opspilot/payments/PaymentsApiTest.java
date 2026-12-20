@@ -115,9 +115,12 @@ class PaymentsApiTest {
     @Test
     void errorRateOneGives500ButHealthStaysUp() throws Exception {
         chaos.setErrorRate(1.0);
-        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.detail").value("internal error"));
+        try (LogCapture logs = new LogCapture()) {
+            mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.detail").value("internal error"));
+            assertThat(logs.errorOf("internal error")).isEqualTo("PaymentProcessorException: payment processor failed");
+        }
         mvc.perform(get("/health")).andExpect(status().isOk());
         mvc.perform(get("/ready")).andExpect(status().isOk());
     }
@@ -125,9 +128,12 @@ class PaymentsApiTest {
     @Test
     void buggyVariantGives500() throws Exception {
         chaos.setVariant("buggy");
-        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.detail").value("internal error"));
+        try (LogCapture logs = new LogCapture()) {
+            mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.detail").value("internal error"));
+            assertThat(logs.errorOf("unhandled exception")).startsWith("NullPointerException");
+        }
         mvc.perform(get("/health")).andExpect(status().isOk());
     }
 

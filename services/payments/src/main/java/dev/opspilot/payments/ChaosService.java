@@ -39,7 +39,7 @@ public class ChaosService {
         }
         double rate = settings.getErrorRate();
         if (rate > 0 && ThreadLocalRandom.current().nextDouble() < rate) {
-            throw new IllegalStateException("payment processor failed");
+            throw new PaymentProcessorException("payment processor failed");
         }
     }
 
