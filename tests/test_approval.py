@@ -95,3 +95,21 @@ def test_blocked_action_text_is_sanitized():
     g, asked, printed = gate([])
     g.review([{"tool": "delete\x1b[2Ksecret", "args": {"name": "x\x07"}, "reason": "r"}])
     assert asked == [] and printed and not any(ch in "".join(printed) for ch in "\x1b\x07")
+
+
+def test_tokens_minted_after_the_last_answer(monkeypatch):
+    from types import SimpleNamespace
+
+    now = [1000.0]
+    monkeypatch.setattr("mcp_server.tokens.time", SimpleNamespace(time=lambda: now[0]))
+
+    def slow(prompt):
+        now[0] += 200
+        return "y"
+
+    g = ApprovalGate("interactive", KEY, input_fn=slow, print_fn=lambda *_: None)
+    approved = g.review([ROLLBACK, RESTART])
+    assert now[0] == 1400.0 and len(approved) == 2
+    reg = NonceRegistry()
+    for a in approved:  # both valid at the moment of execution, right after the last answer
+        assert verify(a.token, a.tool, a.args, KEY, reg)["exp"] == 1400 + 120

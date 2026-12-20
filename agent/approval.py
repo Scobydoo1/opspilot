@@ -1,7 +1,9 @@
 """Human approval for proposed actions.
 
-interactive: print each valid proposed action, ask y/N, mint a single-use
-approval token on 'y'/'yes' only. Blocked actions are shown but never asked.
+interactive: print each valid proposed action and ask y/N. Only after the last
+             answer, right before execution, mint a single-use approval token
+             for each 'y'/'yes', so a slow reader cannot make an earlier
+             approval expire. Blocked actions are shown but never asked.
 no-action:   never asks, never approves (used by the eval).
 
 Model-written text (the reason) is redacted and stripped of control characters
@@ -52,7 +54,9 @@ class ApprovalGate:
         self.decisions.append({"tool": action.get("tool"), "args": action.get("args"), "decision": decision})
 
     def review(self, actions: list[dict]) -> list[ApprovedAction]:
-        approved: list[ApprovedAction] = []
+        """Ask about every action, then mint the tokens for the approved ones.
+        The caller executes the returned actions straight away."""
+        yes: list[tuple[str, dict, str]] = []
         for action in actions or []:
             reason = validate_action(action)
             if reason:
@@ -69,10 +73,11 @@ class ApprovalGate:
             except (EOFError, KeyboardInterrupt):
                 answer = ""
             if str(answer).strip().lower() in ("y", "yes"):
-                token = mint(action["tool"], action["args"], self.key or "", ttl_s=self.ttl_s)
-                approved.append(ApprovedAction(action["tool"], dict(action["args"]), token, action.get("reason", "")))
+                yes.append((action["tool"], dict(action["args"]), str(action.get("reason", ""))))
                 self._decide(action, "approved")
             else:
                 self.print_fn("  not approved; nothing will run")
                 self._decide(action, "rejected")
-        return approved
+        # every question is answered: mint now, so each token has its full TTL at execution
+        return [ApprovedAction(tool, args, mint(tool, args, self.key or "", ttl_s=self.ttl_s), reason)
+                for tool, args, reason in yes]

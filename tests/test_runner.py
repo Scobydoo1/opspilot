@@ -91,3 +91,36 @@ def test_format_diagnosis_strips_control_characters():
     assert "\x1b" not in out and "\r" not in out
     for word in ("sum?[2K?", "exp?[2K?", "ev?[2K?", "esc?[2K?", "why?[2K?"):
         assert word in out
+
+
+TWO_ACTIONS = [[{"type": "tool_use", "name": "submit_diagnosis", "input": {
+    "summary": "bad orders rollout", "confidence": 0.8, "evidence": ["image dev -> buggy"],
+    "causes": [{"category": "bad_deploy", "component": "orders", "explanation": "revision 2 fails"}],
+    "proposed_actions": [
+        {"tool": "rollback", "deployment": "orders", "revision": 1, "replicas": None, "reason": "rev 1 was fine"},
+        {"tool": "restart", "deployment": "payments", "revision": None, "replicas": None, "reason": "fresh pods"}],
+    "escalate": False, "escalation_reason": ""}}]]
+
+
+def test_slow_approver_tokens_still_valid(sim_store, approval_key, tmp_path, monkeypatch):
+    """200 s between the first y and the second answer: both approved actions still run."""
+    from types import SimpleNamespace
+
+    now = [1_800_000_000.0]
+    monkeypatch.setattr("mcp_server.tokens.time", SimpleNamespace(time=lambda: now[0]))
+    asked = []
+
+    def slow_human(prompt):
+        asked.append(prompt)
+        if len(asked) == 2:
+            now[0] += 200  # reads the second proposal for 200 s (TTL is 120 s)
+        return "y"
+
+    inject(sim_store, "INC-02")
+    alert = observe.webhook_payload(sim_store.load())
+    with MCPTools.inprocess(SimBackend(sim_store)) as tools:
+        result = handle_alert(alert, mode="interactive", llm=ScriptedLLM(TWO_ACTIONS), tools=tools,
+                              input_fn=slow_human, print_fn=lambda *_: None, log_dir=tmp_path, backend_name="sim")
+    assert len(asked) == 2 and [a["tool"] for a in result["actions"]] == ["rollback", "restart"]
+    for a in result["actions"]:
+        assert not a["result"].startswith("REFUSED"), a["result"]
