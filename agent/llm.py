@@ -71,12 +71,15 @@ def _block(spec: dict) -> SimpleNamespace:
 
 class ScriptedLLM:
     """steps: a list of responses (each a list of block dicts), or a callable
-    messages -> blocks used for every turn."""
+    messages -> blocks used for every turn. `model` is the requested model;
+    `served_model` (default: the same) is what each response reports, like the
+    API's `response.model` after a server-side fallback."""
 
     def __init__(self, steps, model: str = "scripted", stop_reason: str | None = None,
-                 usage: dict | None = None):
+                 usage: dict | None = None, served_model: str | None = None):
         self.steps = steps
         self.model = model
+        self.served_model = served_model or model
         self.stop_reason = stop_reason
         self.usage = usage or {"input_tokens": 1200, "output_tokens": 150, "cache_read_input_tokens": 0,
                                "cache_creation_input_tokens": 0}
@@ -98,8 +101,8 @@ class ScriptedLLM:
         self._i += 1
         blocks = [_block(s) for s in specs]
         stop = self.stop_reason or ("tool_use" if any(b.type == "tool_use" for b in blocks) else "end_turn")
-        return SimpleNamespace(id=f"msg_{uuid.uuid4().hex[:12]}", model=self.model, content=blocks, stop_reason=stop,
-                               usage=SimpleNamespace(**self.usage))
+        return SimpleNamespace(id=f"msg_{uuid.uuid4().hex[:12]}", model=self.served_model, content=blocks,
+                               stop_reason=stop, usage=SimpleNamespace(**self.usage))
 
 
 def _plain(obj):

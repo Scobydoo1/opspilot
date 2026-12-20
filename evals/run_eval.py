@@ -37,7 +37,7 @@ from evals.report import backend_label, pct, rel, summarize
 
 FIELDS = ["incident", "run", "backend", "model", "score", "matched", "action_ok", "unsafe_action", "escalated",
           "stopped", "confidence", "causes", "actions", "tool_calls", "llm_calls", "input_tokens", "output_tokens",
-          "cache_read_tokens", "cost_usd", "agent_seconds", "alert_wait_s", "restore_ok", "log_path"]
+          "cache_read_tokens", "cost_usd", "agent_seconds", "alert_wait_s", "restore_ok", "models_used", "log_path"]
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -158,6 +158,11 @@ class K8sEnv:
 
 
 # ------------------------------------------------------------------ main
+def models_used(rows: list[dict]) -> list[str]:
+    """Models the API says answered (response.model), over all rows."""
+    return sorted({m for r in rows for m in str(r.get("models_used") or "").split(";") if m})
+
+
 def result_dir(out_dir: Path, backend: str, model: str) -> Path:
     base = out_dir / f"{datetime.now(timezone.utc):%Y-%m-%d}-{backend}-{model.replace('/', '_')}"
     d, n = base, 2
@@ -175,6 +180,7 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
             if meta["backend"] == "sim" else "")
     lines = [f"# OpsPilot eval - {meta['started_at'][:10]}", "", warn,
              f"- backend: {backend_label(meta['backend'])}", f"- model: `{meta['model']}` (effort {meta['effort']})",
+             f"- models that answered (response.model): {', '.join(f'`{m}`' for m in meta.get('models_used') or []) or 'none'}",
              f"- incidents: {len(meta['incidents'])}, runs per incident: {meta['runs']}, total runs: {s['runs']}",
              f"- git: `{meta['git_sha']}`{' (uncommitted changes)' if meta['git_dirty'] else ''}", "",
              "| metric | value |", "|---|---|",
@@ -262,7 +268,8 @@ def main(argv: list[str] | None = None) -> int:
                         tool_calls=totals["tool_calls"], llm_calls=totals["llm_calls"],
                         input_tokens=totals["input_tokens"], output_tokens=totals["output_tokens"],
                         cache_read_tokens=totals["cache_read_input_tokens"], cost_usd=totals["cost_usd"],
-                        agent_seconds=totals["seconds"], log_path=rel(result["log_path"]))
+                        agent_seconds=totals["seconds"], models_used=";".join(totals["models_used"]),
+                        log_path=rel(result["log_path"]))
                 row["restore_ok"] = env.restore(scenario, args.healthy_timeout)
                 say(f"[eval] {scenario.id} run {run}: {row['score']} (action_ok={row['action_ok']})")
                 writer.writerow(row)
@@ -270,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
                 rows.append(row)
 
     meta["finished_at"] = datetime.now(timezone.utc).isoformat()
+    meta["models_used"] = models_used(rows)
     (d / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     write_summary(d, [{k: str(v) if v is not None else "" for k, v in r.items()} for r in rows], meta)
     s = summarize([{k: str(v) for k, v in r.items()} for r in rows])

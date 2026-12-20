@@ -1,8 +1,10 @@
 """Per-diagnosis session log: logs/<UTC timestamp>-<label>.json.
 
-Records every LLM call (usage, stop reason, duration), tool call (args,
-redacted result preview, duration), the diagnosis, approval decisions,
-action results and totals. Everything is redacted before it is written.
+Records every LLM call (the model that answered, usage, stop reason,
+duration), tool call (args, redacted result preview, duration), the diagnosis,
+approval decisions, action results and totals. `model` is the requested model;
+totals["models_used"] lists the models the API says answered (they differ after
+a server-side fallback). Everything is redacted before it is written.
 """
 
 from __future__ import annotations
@@ -83,6 +85,7 @@ class SessionLog:
                                                               "cache_read_input_tokens",
                                                               "cache_creation_input_tokens")},
             "cost_usd": round(sum(costs), 6) if costs and all(c is not None for c in costs) else None,
+            "models_used": sorted({c["model"] for c in calls if c["model"]}),
             "prices_checked": PRICES_CHECKED,
             "seconds": round(self.clock() - self.started, 3),
         }

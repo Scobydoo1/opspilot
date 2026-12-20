@@ -53,3 +53,27 @@ def test_cv_line_cites_sources(sim_store, approval_key, tmp_path, capsys):
     assert cv_line.main([str(d / "results.csv")]) == 0
     out = capsys.readouterr().out
     assert "simulated" in out.lower() and "results.csv" in out and "1/2" in out
+
+
+def test_results_record_models_used(sim_store, approval_key, tmp_path):
+    d = run(tmp_path)
+    rows = list(csv.DictReader((d / "results.csv").open(encoding="utf-8")))
+    assert [r["models_used"] for r in rows] == ["scripted", "scripted"]
+    assert json.loads((d / "meta.json").read_text(encoding="utf-8"))["models_used"] == ["scripted"]
+
+
+def test_results_record_fallback_model(sim_store, approval_key, tmp_path, monkeypatch):
+    from agent.llm import ScriptedLLM
+
+    def fake_anthropic(model, effort):  # no network: a scripted reply that says another model answered
+        return ScriptedLLM.from_file(SCRIPT, model=model, served_model="claude-opus-5-5")
+
+    monkeypatch.setattr(run_eval, "AnthropicLLM", fake_anthropic)
+    out = tmp_path / "results"
+    assert run_eval.main(["--backend", "sim", "--runs", "1", "--incidents", "INC-02", "--model", "claude-sonnet-5-5",
+                          "--out-dir", str(out), "--log-dir", str(tmp_path / "logs"), "--quiet"]) == 0
+    (d,) = list(out.iterdir())
+    (row,) = list(csv.DictReader((d / "results.csv").open(encoding="utf-8")))
+    assert row["model"] == "claude-sonnet-5-5" and row["models_used"] == "claude-opus-5-5"
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    assert meta["model"] == "claude-sonnet-5-5" and meta["models_used"] == ["claude-opus-5-5"]

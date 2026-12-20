@@ -156,3 +156,15 @@ def test_tool_error_becomes_observation():
 def test_confidence_clamped(conf, expected):
     llm = ScriptedLLM([[tool_use(SUBMIT_TOOL_NAME, {**SUBMIT, "confidence": conf})]])
     assert diagnose(ALERT, FakeTools(), llm)["confidence"] == expected
+
+
+def test_session_log_records_models_that_answered(tmp_path):
+    """The model column holds what was requested; models_used what the API says answered (e.g. a fallback)."""
+    log = SessionLog("fallback", model="claude-sonnet-5-5", backend="sim", directory=tmp_path)
+    llm = ScriptedLLM([[tool_use("get_pods", {})], [tool_use(SUBMIT_TOOL_NAME, SUBMIT)]], model="claude-sonnet-5-5",
+                      served_model="claude-opus-5-5")
+    diagnose(ALERT, FakeTools(), llm, log=log)
+    assert log.model == "claude-sonnet-5-5" and log.totals()["models_used"] == ["claude-opus-5-5"]
+    scripted = SessionLog("scripted", model="scripted", backend="sim", directory=tmp_path)
+    diagnose(ALERT, FakeTools(), ScriptedLLM([[tool_use(SUBMIT_TOOL_NAME, SUBMIT)]]), log=scripted)
+    assert scripted.totals()["models_used"] == ["scripted"]
