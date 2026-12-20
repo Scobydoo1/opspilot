@@ -22,7 +22,7 @@ spec:
           args:
             - |
               while true; do
-                curl -s -o /dev/null -m 5 -X POST http://gateway:8000/orders \
+                curl -s -o /dev/null -m 5 -X POST http://gateway:{{ .Values.apps.gateway.port }}/orders \
                   -H 'Content-Type: application/json' \
                   -d '{"item":"book","amount":12.5}' || true
                 sleep {{ .Values.trafficgen.sleepSeconds }}
@@ -30,6 +30,8 @@ spec:
           resources:
             {{- toYaml .Values.trafficgen.resources | nindent 12 }}
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]

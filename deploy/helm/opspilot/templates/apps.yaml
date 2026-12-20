@@ -71,6 +71,12 @@ spec:
               value: "none"
             {{- end }}
             {{- end }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: {{ $app.startupProbe.periodSeconds }}
+            failureThreshold: {{ $app.startupProbe.failureThreshold }}
           livenessProbe:
             httpGet:
               path: /health

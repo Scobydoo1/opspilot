@@ -91,4 +91,5 @@ jobs:
           git add deploy/helm/opspilot/values-gitops.yaml
           git diff --cached --quiet && exit 0
           git commit -m "chore: bump gitops image tag to ${GITHUB_SHA} [skip ci]"
+          git pull --rebase origin main
           git push

@@ -8,6 +8,7 @@ logLevel: INFO
 
 apps:
   gateway:
+    startupProbe: {periodSeconds: 5, failureThreshold: 12}
     port: 8000
     replicas: 1
     env:
@@ -16,6 +17,7 @@ apps:
       requests: {cpu: 50m, memory: 96Mi}
       limits: {cpu: 500m, memory: 256Mi}
   orders:
+    startupProbe: {periodSeconds: 5, failureThreshold: 12}
     port: 8001
     replicas: 1
     db:
@@ -29,6 +31,7 @@ apps:
       requests: {cpu: 50m, memory: 96Mi}
       limits: {cpu: 500m, memory: 256Mi}
   payments:
+    startupProbe: {periodSeconds: 5, failureThreshold: 36}
     port: 8002
     replicas: 1
     db:
