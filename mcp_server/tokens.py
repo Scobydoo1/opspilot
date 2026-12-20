@@ -14,6 +14,7 @@ import hmac
 import json
 import os
 import secrets
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -48,7 +49,12 @@ def mint(tool: str, args: dict, key: str, ttl_s: int = DEFAULT_TTL_S, now: float
 
 class NonceRegistry:
     """Remembers used nonces until they expire; optionally persisted to a file
-    so a restarted MCP server still rejects replays."""
+    so a restarted MCP server still rejects replays.
+
+    Fails closed: if the file exists but cannot be read or parsed, every
+    verification is refused (InvalidToken) until a person fixes or removes it,
+    because starting empty would accept used tokens again. Writes go to a temp
+    file in the same directory and replace the old file atomically."""
 
     def __init__(self, path: str | os.PathLike | None = None):
         self.path = Path(path) if path else None
@@ -56,12 +62,32 @@ class NonceRegistry:
         self._used: dict[str, int] = {}
 
     def _load(self) -> dict[str, int]:
-        if self.path and self.path.exists():
+        if not (self.path and self.path.exists()):
+            return dict(self._used)
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError(f"expected a JSON object, got {type(data).__name__}")
+            return {str(k): int(v) for k, v in data.items()}
+        except (OSError, ValueError, TypeError) as exc:
+            raise InvalidToken(f"nonce registry {self.path} is unreadable ({exc}); refusing all tokens until it "
+                               "is fixed or removed") from None
+
+    def _save(self, used: dict[str, int]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(used, fh)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, self.path)
+        except BaseException:
             try:
-                return {k: int(v) for k, v in json.loads(self.path.read_text(encoding="utf-8")).items()}
-            except (ValueError, OSError):
-                return {}
-        return dict(self._used)
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     def consume(self, nonce: str, exp: int, now: float) -> None:
         with self._lock:
@@ -69,10 +95,12 @@ class NonceRegistry:
             if nonce in used:
                 raise InvalidToken("token already used")
             used[nonce] = exp
-            self._used = used
             if self.path:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps(used), encoding="utf-8")
+                try:
+                    self._save(used)
+                except OSError as exc:  # not recorded -> could be replayed after a restart -> refuse
+                    raise InvalidToken(f"nonce registry {self.path} could not be written ({exc})") from None
+            self._used = used
 
 
 def verify(token: str, tool: str, args: dict, key: str, registry: NonceRegistry,

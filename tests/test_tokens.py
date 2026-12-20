@@ -54,3 +54,26 @@ def test_malformed_tokens(token):
 def test_missing_key_refuses():
     with pytest.raises(InvalidToken, match="key"):
         mint("rollback", ARGS, "")
+
+
+@pytest.mark.parametrize("content", ['{"abc": 17', "[1, 2]", '{"abc": "x"}', "\x00\x00"])
+def test_unreadable_nonce_file_fails_closed(tmp_path, content):
+    path = tmp_path / "nonces.json"
+    token = mint("rollback", ARGS, KEY)
+    verify(token, "rollback", ARGS, KEY, registry=NonceRegistry(path))
+    path.write_text(content, encoding="utf-8")  # e.g. a truncated write
+    with pytest.raises(InvalidToken, match="nonce registry"):
+        verify(token, "rollback", ARGS, KEY, registry=NonceRegistry(path))  # replay refused
+    with pytest.raises(InvalidToken, match="nonce registry"):
+        verify(mint("rollback", ARGS, KEY), "rollback", ARGS, KEY, registry=NonceRegistry(path))  # fresh too
+
+
+def test_nonce_file_written_atomically(tmp_path):
+    import json
+
+    path = tmp_path / "state" / "nonces.json"
+    reg = NonceRegistry(path)
+    for _ in range(3):
+        verify(mint("rollback", ARGS, KEY), "rollback", ARGS, KEY, registry=reg)
+    assert len(json.loads(path.read_text(encoding="utf-8"))) == 3
+    assert [p.name for p in path.parent.iterdir()] == ["nonces.json"]  # no temp files left behind
