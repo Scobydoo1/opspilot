@@ -1,0 +1,90 @@
+# Default values for the opspilot chart. Install into namespace "opspilot".
+image:
+  registry: ""          # empty -> images are "opspilot-<svc>:<tag>" (kind, local build)
+  tag: "dev"
+  pullPolicy: IfNotPresent
+
+logLevel: INFO
+
+apps:
+  gateway:
+    port: 8000
+    replicas: 1
+    env:
+      ORDERS_URL: "http://orders:8001"
+    resources:
+      requests: {cpu: 50m, memory: 96Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+  orders:
+    port: 8001
+    replicas: 1
+    db:
+      name: orders
+      user: orders
+      passwordKey: orders-password
+      poolSize: 5
+    env:
+      PAYMENTS_URL: "http://payments:8002"
+    resources:
+      requests: {cpu: 50m, memory: 96Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+  payments:
+    port: 8002
+    replicas: 1
+    db:
+      name: payments
+      user: payments
+      passwordKey: payments-password
+      poolSize: 5
+    env: {}
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: 1000m, memory: 512Mi}
+
+otel:
+  enabled: true
+  endpoint: "http://tempo.observability:4318"
+
+# The chart does not create passwords by default. Terraform / the Makefile create
+# Secret "db-credentials" with keys postgres-password, orders-password,
+# payments-password. Set create=true and pass the three values with --set to let
+# the chart render it (never put passwords in a values file).
+secret:
+  name: db-credentials
+  create: false
+  postgresPassword: ""
+  ordersPassword: ""
+  paymentsPassword: ""
+
+postgres:
+  image: "postgres:16"
+  maxConnections: "100"
+  persistence:
+    enabled: true
+    size: 1Gi
+    storageClassName: ""   # empty = cluster default
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+
+trafficgen:
+  enabled: true
+  image: "curlimages/curl:8.11.1"
+  sleepSeconds: "0.5"
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 64Mi}
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+  releaseLabel: kube-prometheus-stack
+
+alerts:
+  enabled: true
+  releaseLabel: kube-prometheus-stack
+  errorRateThreshold: 0.05
+  latencyP95ThresholdSeconds: 1
+
+dashboards:
+  enabled: true

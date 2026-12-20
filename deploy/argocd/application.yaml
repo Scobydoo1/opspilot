@@ -1,0 +1,27 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opspilot
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # Replace REPLACE_ME with your GitHub user/org (your fork of this repo).
+    repoURL: https://github.com/REPLACE_ME/opspilot.git
+    targetRevision: HEAD
+    path: deploy/helm/opspilot
+    helm:
+      valueFiles:
+        - values-gitops.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opspilot
+  syncPolicy:
+    automated:
+      prune: true
+      # selfHeal MUST stay false: chaos experiments change live objects on
+      # purpose (set env, scale, set image, delete secret) and Argo CD must not
+      # revert them in the middle of an incident.
+      selfHeal: false
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: opspilot
+description: OpsPilot sample microservices (gateway, orders, payments, postgres) with alerts, dashboards and a traffic generator
+type: application
+version: 0.1.0
+appVersion: "dev"

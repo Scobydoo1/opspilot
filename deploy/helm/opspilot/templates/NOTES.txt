@@ -1,0 +1,9 @@
+OpsPilot installed in namespace {{ .Release.Namespace }}.
+
+Prerequisite: Secret "{{ .Values.secret.name }}" with keys postgres-password,
+orders-password, payments-password (Terraform or the Makefile create it;
+or use --set secret.create=true with the three passwords).
+
+Smoke test:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/gateway 8000:8000
+  curl -X POST localhost:8000/orders -H 'Content-Type: application/json' -d '{"item":"book","amount":12.5}'

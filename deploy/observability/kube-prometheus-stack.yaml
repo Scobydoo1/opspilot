@@ -1,0 +1,126 @@
+# helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+#   -n observability -f deploy/observability/kube-prometheus-stack.yaml
+# Sized for a 16 GB laptop running kind.
+fullnameOverride: kube-prometheus-stack
+
+# kind does not expose these control-plane endpoints; scraping them only
+# creates false alerts.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+# Trim built-in rules that only add noise on a single-node kind cluster.
+# (Everything not in namespace "opspilot" is routed to the null receiver anyway.)
+defaultRules:
+  create: true
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+
+prometheus:
+  prometheusSpec:
+    # Pick up ServiceMonitors / PrometheusRules / PodMonitors from every
+    # namespace (the opspilot chart ships its own), not only this release's.
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    retention: 2d
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits: {memory: 1536Mi}
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "null"
+      group_by: [alertname, service]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 1h
+      routes:
+        - receiver: opspilot-agent
+          matchers:
+            - namespace="opspilot"
+          group_by: [alertname, service]
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 1h
+    receivers:
+      - name: "null"
+      - name: opspilot-agent
+        webhook_configs:
+          # The agent runs on the host. 172.18.0.1 is the gateway of the docker
+          # network "kind" (default 172.18.0.0/16); check yours with:
+          #   docker network inspect kind -f '{{(index .IPAM.Config 0).Gateway}}'
+          # and change the URL here (then helm upgrade) if it differs. On Docker
+          # Desktop, http://host.docker.internal:8080/alerts also works.
+          - url: http://172.18.0.1:8080/alerts
+            send_resolved: false
+
+grafana:
+  fullnameOverride: kube-prometheus-stack-grafana
+  # Admin password: the chart default is used (see the README for how to read
+  # or change it). Nothing is hard-coded here; to use your own, create a Secret
+  # and set grafana.admin.existingSecret.
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 384Mi}
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki.observability:3100
+      jsonData:
+        derivedFields:
+          - name: trace_id
+            matcherRegex: '"trace_id":"(\w+)"'
+            url: "$${__value.raw}"
+            datasourceUid: tempo
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      access: proxy
+      url: http://tempo.observability:3200
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: "-5m"
+          spanEndTimeShift: "5m"
+          filterByTraceID: false
+          filterBySpanID: false
+          customQuery: true
+          query: '{app="$${__span.tags.service.name}"}'
+
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 10m, memory: 24Mi}
+    limits: {memory: 64Mi}
+kube-state-metrics:
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 128Mi}
+prometheusOperator:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 192Mi}

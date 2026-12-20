@@ -1,0 +1,16 @@
+# helm upgrade --install tempo grafana/tempo -n observability -f deploy/observability/tempo.yaml
+# Single binary (grafana/tempo chart). Service "tempo": query 3200, OTLP 4317/4318.
+tempo:
+  retention: 24h
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "0.0.0.0:4317"
+        http:
+          endpoint: "0.0.0.0:4318"
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+persistence:
+  enabled: false

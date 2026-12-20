@@ -1,0 +1,36 @@
+{{- if .Values.trafficgen.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trafficgen
+  labels:
+    {{- include "opspilot.selectorLabels" "trafficgen" | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "opspilot.selectorLabels" "trafficgen" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "opspilot.selectorLabels" "trafficgen" | nindent 8 }}
+    spec:
+      containers:
+        - name: trafficgen
+          image: {{ .Values.trafficgen.image | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -s -o /dev/null -m 5 -X POST http://gateway:8000/orders \
+                  -H 'Content-Type: application/json' \
+                  -d '{"item":"book","amount":12.5}' || true
+                sleep {{ .Values.trafficgen.sleepSeconds }}
+              done
+          resources:
+            {{- toYaml .Values.trafficgen.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+{{- end }}

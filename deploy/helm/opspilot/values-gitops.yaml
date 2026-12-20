@@ -1,0 +1,7 @@
+# Used by Argo CD. CI rewrites the "tag:" line below to the commit sha
+# (sed 's|^  tag: .*|  tag: "<sha>"|'), keep its format.
+# Replace OWNER with your GitHub user/org (lowercase).
+image:
+  registry: ghcr.io/OWNER
+  pullPolicy: IfNotPresent
+  tag: "dev"

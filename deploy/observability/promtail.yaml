@@ -1,0 +1,51 @@
+# helm upgrade --install promtail grafana/promtail -n observability -f deploy/observability/promtail.yaml
+config:
+  clients:
+    - url: http://loki.observability:3100/loki/api/v1/push
+  snippets:
+    # Replaces the chart's default pipeline and scrape config.
+    pipelineStages:
+      - cri: {}
+      - match:
+          # Only app logs are JSON; extract the level as a label.
+          selector: '{namespace="opspilot"}'
+          stages:
+            - json:
+                expressions:
+                  level: level
+            - labels:
+                level:
+    scrapeConfigs: |
+      - job_name: kubernetes-pods
+        pipeline_stages:
+          {{- toYaml .Values.config.snippets.pipelineStages | nindent 8 }}
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_controller_name]
+            regex: ([0-9a-z-.]+?)(-[0-9a-f]{8,10})?
+            action: replace
+            target_label: __tmp_controller_name
+          - source_labels: [__meta_kubernetes_pod_uid, __meta_kubernetes_pod_container_name]
+            separator: /
+            action: replace
+            replacement: /var/log/pods/*$1/*.log
+            target_label: __path__
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_container_name]
+            target_label: container
+          # app label comes from the pod label "app" (the agent queries {app="orders"})
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: app
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node_name
+          # keep only pods of the two namespaces we care about
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: opspilot|observability
+            action: keep
+resources:
+  requests: {cpu: 20m, memory: 48Mi}
+  limits: {memory: 128Mi}

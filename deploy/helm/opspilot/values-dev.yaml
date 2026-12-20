@@ -1,0 +1,5 @@
+# kind: images built locally and loaded with `kind load docker-image`.
+image:
+  registry: ""
+  tag: "dev"
+  pullPolicy: IfNotPresent

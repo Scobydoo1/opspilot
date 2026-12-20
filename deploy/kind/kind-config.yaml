@@ -1,0 +1,11 @@
+# kind create cluster --config deploy/kind/kind-config.yaml
+# Cluster "opspilot" -> kubectl context "kind-opspilot". One node is enough for
+# a 16 GB laptop.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: opspilot
+nodes:
+  - role: control-plane
+    # Suggestion only (pin if you want reproducible clusters), pick the digest
+    # that matches your kind release notes:
+    # image: kindest/node:v1.31.4

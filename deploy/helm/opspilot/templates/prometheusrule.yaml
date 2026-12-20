@@ -1,0 +1,87 @@
+{{- if .Values.alerts.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: opspilot-alerts
+  labels:
+    release: {{ .Values.alerts.releaseLabel }}
+    app.kubernetes.io/part-of: opspilot
+spec:
+  groups:
+    - name: opspilot.rules
+      rules:
+        # The expr of HighErrorRate and HighLatencyP95 must end with "> <number>":
+        # chaos set_alert_threshold rewrites that trailing number.
+        - alert: HighErrorRate
+          expr: 'sum by (service) (rate(http_requests_total{namespace="opspilot",status=~"5.."}[2m])) / sum by (service) (rate(http_requests_total{namespace="opspilot"}[2m])) > {{ .Values.alerts.errorRateThreshold }}'
+          for: 2m
+          labels:
+            severity: critical
+            namespace: opspilot
+          annotations:
+            summary: {{ `High 5xx ratio on {{ $labels.service }}` | quote }}
+            description: {{ `{{ $labels.service }} returns 5xx for more than the configured share of requests (current ratio {{ $value | humanizePercentage }}).` | quote }}
+        - alert: HighLatencyP95
+          expr: 'histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket{namespace="opspilot"}[5m]))) > {{ .Values.alerts.latencyP95ThresholdSeconds }}'
+          for: 2m
+          labels:
+            severity: warning
+            namespace: opspilot
+          annotations:
+            summary: {{ `High p95 latency on {{ $labels.service }}` | quote }}
+            description: {{ `p95 latency of {{ $labels.service }} is {{ $value | humanizeDuration }}.` | quote }}
+        - alert: PodRestartLoop
+          expr: 'increase(kube_pod_container_status_restarts_total{namespace="opspilot"}[10m]) > 2 or kube_pod_container_status_waiting_reason{namespace="opspilot",reason="CrashLoopBackOff"} == 1'
+          for: 1m
+          labels:
+            severity: critical
+            namespace: opspilot
+          annotations:
+            summary: {{ `Pod {{ $labels.pod }} is restarting repeatedly` | quote }}
+            description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} restarted more than twice in 10m or is in CrashLoopBackOff.` | quote }}
+        - alert: DBConnectionErrors
+          expr: 'sum by (service) (rate(db_connection_errors_total{namespace="opspilot"}[2m])) > 0'
+          for: 1m
+          labels:
+            severity: critical
+            namespace: opspilot
+          annotations:
+            summary: {{ `{{ $labels.service }} cannot connect to the database` | quote }}
+            description: {{ `{{ $labels.service }} reports database connection errors.` | quote }}
+        - alert: PodNotReady
+          expr: 'kube_pod_status_ready{namespace="opspilot",condition="false"} == 1'
+          for: 3m
+          labels:
+            severity: warning
+            namespace: opspilot
+          annotations:
+            summary: {{ `Pod {{ $labels.pod }} is not ready` | quote }}
+            description: {{ `Pod {{ $labels.pod }} has been not ready for 3 minutes.` | quote }}
+        - alert: ImagePullFailure
+          expr: 'kube_pod_container_status_waiting_reason{namespace="opspilot",reason=~"ImagePullBackOff|ErrImagePull"} == 1'
+          for: 1m
+          labels:
+            severity: critical
+            namespace: opspilot
+          annotations:
+            summary: {{ `Pod {{ $labels.pod }} cannot pull its image` | quote }}
+            description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} is in {{ $labels.reason }}.` | quote }}
+        - alert: ContainerConfigError
+          expr: 'kube_pod_container_status_waiting_reason{namespace="opspilot",reason="CreateContainerConfigError"} == 1'
+          for: 1m
+          labels:
+            severity: critical
+            namespace: opspilot
+          annotations:
+            summary: {{ `Pod {{ $labels.pod }} has a container config error` | quote }}
+            description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} is in CreateContainerConfigError (for example a missing Secret or ConfigMap key).` | quote }}
+        - alert: OOMKilled
+          expr: 'kube_pod_container_status_last_terminated_reason{namespace="opspilot",reason="OOMKilled"} == 1'
+          for: 0m
+          labels:
+            severity: critical
+            namespace: opspilot
+          annotations:
+            summary: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled` | quote }}
+            description: {{ `The last termination of container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled.` | quote }}
+{{- end }}
