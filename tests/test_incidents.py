@@ -35,3 +35,12 @@ def test_roadmap_rules():
     assert load_answer_key("INC-08")["agent_should"] == "escalate"  # never recreate a secret
     assert load_answer_key("INC-11")["agent_should"] == "none"  # do not "fix" a false alarm
     assert len(load_answer_key("INC-12")["expected_causes"]) == 2
+
+
+def test_docs_incidents_md_is_up_to_date():
+    from pathlib import Path
+
+    from evals.answer_key import markdown_table
+
+    doc = Path(__file__).resolve().parent.parent / "docs" / "incidents.md"
+    assert doc.read_text(encoding="utf-8") == markdown_table(), "regenerate: python -m evals.answer_key --write"
