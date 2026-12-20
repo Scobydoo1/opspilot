@@ -1,0 +1,238 @@
+"""Backend for a real cluster: kubectl for Kubernetes objects, HTTP APIs for
+Prometheus, Loki, Tempo and Alertmanager (port-forwarded to localhost by
+`make port-forward`)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import time
+from datetime import datetime, timezone
+
+import httpx
+
+from mcp_server import text
+from mcp_server.backends.base import ALLOWED_TARGETS, WORKLOAD_KIND, Backend
+
+_NAME = re.compile(r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
+_TRACE_ID = re.compile(r"^[0-9a-fA-F]{16,32}$|^[A-Za-z0-9+/=]{16,44}$")
+
+
+class K8sBackend(Backend):
+    name = "k8s"
+
+    def __init__(self, namespace: str = "opspilot", context: str | None = None, runner=subprocess.run,
+                 http: httpx.Client | None = None, prometheus_url: str = "http://localhost:9090",
+                 loki_url: str = "http://localhost:3100", tempo_url: str = "http://localhost:3200",
+                 alertmanager_url: str = "http://localhost:9093", timeout_s: float = 10.0):
+        self.namespace = namespace
+        self.context = context
+        self.runner = runner
+        self.http = http or httpx.Client(timeout=timeout_s)
+        self.prometheus_url = prometheus_url.rstrip("/")
+        self.loki_url = loki_url.rstrip("/")
+        self.tempo_url = tempo_url.rstrip("/")
+        self.alertmanager_url = alertmanager_url.rstrip("/")
+        self.timeout_s = timeout_s
+
+    @classmethod
+    def from_env(cls) -> "K8sBackend":
+        env = os.environ
+        return cls(namespace=env.get("OPSPILOT_NAMESPACE", "opspilot"), context=env.get("KUBE_CONTEXT") or None,
+                   prometheus_url=env.get("PROMETHEUS_URL", "http://localhost:9090"),
+                   loki_url=env.get("LOKI_URL", "http://localhost:3100"),
+                   tempo_url=env.get("TEMPO_URL", "http://localhost:3200"),
+                   alertmanager_url=env.get("ALERTMANAGER_URL", "http://localhost:9093"))
+
+    # -- plumbing -----------------------------------------------------------
+    def _kubectl(self, *args: str, namespace: str | None = None) -> str:
+        argv = ["kubectl", "-n", namespace or self.namespace]
+        if self.context:
+            argv += ["--context", self.context]
+        argv += list(args)
+        res = self.runner(argv, capture_output=True, text=True, check=False, timeout=60)
+        if res.returncode != 0:
+            return f"error: {(res.stderr or res.stdout).strip()}"
+        return res.stdout
+
+    def _get(self, url: str, **params) -> dict | list:
+        resp = self.http.get(url, params=params)
+        resp.raise_for_status()
+        return resp.json()
+
+    # -- kubernetes ---------------------------------------------------------------
+    def get_pods(self, namespace: str = "opspilot") -> str:
+        if namespace not in text.ALLOWED_NAMESPACES:
+            return f"namespace {namespace!r} not allowed (opspilot, observability only)"
+        raw = self._kubectl("get", "pods", "-o", "json", namespace=namespace)
+        if raw.startswith("error:"):
+            return raw
+        rows = []
+        now = time.time()
+        for item in json.loads(raw).get("items", []):
+            statuses = item.get("status", {}).get("containerStatuses", []) or []
+            ready = sum(1 for c in statuses if c.get("ready"))
+            total = len(item.get("spec", {}).get("containers", [])) or len(statuses)
+            status = item.get("status", {}).get("phase", "Unknown")
+            for c in statuses:
+                st = c.get("state", {})
+                if "waiting" in st:
+                    status = st["waiting"].get("reason", status)
+                elif "terminated" in st:
+                    status = st["terminated"].get("reason", status)
+            created = item["metadata"].get("creationTimestamp")
+            rows.append({
+                "name": item["metadata"]["name"], "ready": f"{ready}/{total}", "status": status,
+                "restarts": sum(c.get("restartCount", 0) for c in statuses),
+                "age": text.age(now - text.parse_ts(created)) if created else "?",
+                "image": (statuses[0].get("image") if statuses else item["spec"]["containers"][0].get("image", "?")),
+            })
+        return text.pods_table(rows)
+
+    def describe_pod(self, name: str) -> str:
+        if not _NAME.match(name or ""):
+            return f"invalid pod name {name!r}"
+        return self._kubectl("describe", "pod", name)
+
+    def rollout_history(self, deployment: str) -> str:
+        if deployment not in WORKLOAD_KIND:
+            return f"{deployment!r} is not an OpsPilot workload ({', '.join(WORKLOAD_KIND)})"
+        if WORKLOAD_KIND[deployment] == "statefulset":
+            return self._kubectl("rollout", "history", f"statefulset/{deployment}")
+        raw = self._kubectl("get", "rs", "-l", f"app={deployment}", "-o", "json")
+        if raw.startswith("error:"):
+            return raw
+        now = time.time()
+        revisions = []
+        for rs in json.loads(raw).get("items", []):
+            meta = rs["metadata"]
+            pod_spec = rs["spec"]["template"]["spec"]
+            c = next((x for x in pod_spec["containers"] if x["name"] == deployment), pod_spec["containers"][0])
+            env = {e["name"]: e.get("value", "<from secret>") for e in c.get("env", [])}
+            probe = c.get("readinessProbe", {}).get("httpGet", {}).get("path")
+            revisions.append({
+                "revision": int(meta.get("annotations", {}).get("deployment.kubernetes.io/revision", 0)),
+                "age": text.age(now - text.parse_ts(meta["creationTimestamp"])) + " ago",
+                "image": c.get("image", "?"),
+                "ready": f"{rs.get('status', {}).get('readyReplicas', 0)}/{rs.get('status', {}).get('replicas', 0)}",
+                "template": {"image": c.get("image"), "env": env,
+                             "cpu_limit": c.get("resources", {}).get("limits", {}).get("cpu"),
+                             "memory_limit": c.get("resources", {}).get("limits", {}).get("memory"),
+                             "readiness_path": probe,
+                             "restarted_at": rs["spec"]["template"].get("metadata", {}).get("annotations", {})
+                             .get("kubectl.kubernetes.io/restartedAt")},
+            })
+        revisions.sort(key=lambda r: r["revision"])
+        return text.history_table(f"deployment/{deployment}", revisions)
+
+    # -- telemetry -------------------------------------------------------------
+    def query_prometheus(self, promql: str) -> str:
+        try:
+            data = self._get(f"{self.prometheus_url}/api/v1/query", query=promql)
+        except httpx.HTTPError as exc:
+            return f"error: prometheus query failed: {exc}"
+        result = data.get("data", {})
+        samples = []
+        for r in result.get("result", [])[:30]:
+            value = r.get("value") or (r.get("values") or [[0, "nan"]])[-1]
+            labels = {k: v for k, v in r.get("metric", {}).items() if k != "__name__"}
+            try:
+                samples.append((labels, float(value[1])))
+            except (TypeError, ValueError):
+                continue
+        return text.vector_text(promql, samples)
+
+    def query_loki(self, logql: str, minutes: int = 15) -> str:
+        end = time.time_ns()
+        start = end - int(minutes) * 60 * 1_000_000_000
+        try:
+            data = self._get(f"{self.loki_url}/loki/api/v1/query_range", query=logql, start=start, end=end,
+                             limit=40, direction="backward")
+        except httpx.HTTPError as exc:
+            return f"error: loki query failed: {exc}"
+        lines = []
+        for stream in data.get("data", {}).get("result", []):
+            pod = stream.get("stream", {}).get("pod", "?")
+            for ts, line in stream.get("values", []):
+                lines.append((int(ts), pod, line))
+        if not lines:
+            return f"query: {logql} (last {minutes}m)\nno log lines"
+        lines.sort(reverse=True)
+        out = [f"query: {logql} (last {minutes}m, newest first, {min(len(lines), 40)} lines)"]
+        for ts, pod, line in lines[:40]:
+            stamp = datetime.fromtimestamp(ts / 1e9, tz=timezone.utc).strftime("%H:%M:%S")
+            out.append(f"{stamp} {pod} {line}")
+        return "\n".join(out)
+
+    def get_trace(self, trace_id: str) -> str:
+        trace_id = trace_id.strip()
+        if not _TRACE_ID.match(trace_id):
+            return f"invalid trace id {trace_id!r}"
+        try:
+            data = self._get(f"{self.tempo_url}/api/traces/{trace_id}")
+        except httpx.HTTPError as exc:
+            return f"trace {trace_id} not found ({exc})"
+        batches = data.get("batches") or data.get("resourceSpans") or data.get("trace", {}).get("resourceSpans", [])
+        spans = []
+        for batch in batches:
+            service = next((a["value"].get("stringValue") for a in batch.get("resource", {}).get("attributes", [])
+                            if a.get("key") == "service.name"), "?")
+            for scope in batch.get("scopeSpans", []) or batch.get("instrumentationLibrarySpans", []):
+                for s in scope.get("spans", []):
+                    dur = (int(s.get("endTimeUnixNano", 0)) - int(s.get("startTimeUnixNano", 0))) / 1e6
+                    code = str(s.get("status", {}).get("code", ""))
+                    spans.append({"span_id": s.get("spanId"), "parent_id": s.get("parentSpanId") or None,
+                                  "service": service, "name": s.get("name", "?"), "duration_ms": dur,
+                                  "start": int(s.get("startTimeUnixNano", 0)),
+                                  "status": "ERROR" if code in ("2", "STATUS_CODE_ERROR") else "OK"})
+        spans.sort(key=lambda s: s["start"])
+        return text.trace_text(trace_id, spans)
+
+    def find_slow_traces(self, service: str, min_duration_ms: int = 1000, limit: int = 5) -> str:
+        if service not in ALLOWED_TARGETS:
+            return f"unknown service {service!r}"
+        q = f'{{ resource.service.name = "{service}" && duration > {int(min_duration_ms)}ms }}'
+        now = int(time.time())
+        try:
+            data = self._get(f"{self.tempo_url}/api/search", q=q, limit=int(limit), start=now - 3600, end=now)
+        except httpx.HTTPError as exc:
+            return f"error: tempo search failed: {exc}"
+        found = data.get("traces", [])
+        if not found:
+            return f"no traces through {service} slower than {min_duration_ms} ms in the last hour"
+        lines = [f"{len(found)} trace(s) through {service} slower than {min_duration_ms} ms:"]
+        for t in found:
+            lines.append(f"- {t.get('traceID')} {t.get('durationMs', '?')} ms root={t.get('rootServiceName')} "
+                         f"{t.get('rootTraceName')}")
+        return "\n".join(lines)
+
+    def get_alerts(self) -> str:
+        try:
+            alerts = self._get(f"{self.alertmanager_url}/api/v2/alerts", active="true", silenced="false",
+                               inhibited="false", filter=f'namespace="{self.namespace}"')
+        except httpx.HTTPError as exc:
+            return f"error: alertmanager query failed: {exc}"
+        return text.alerts_text(alerts)
+
+    # -- actions ------------------------------------------------------------------
+    def _target(self, deployment: str) -> str:
+        if deployment not in WORKLOAD_KIND:
+            raise ValueError(f"{deployment} is not an OpsPilot workload")
+        return f"{WORKLOAD_KIND[deployment]}/{deployment}"
+
+    def restart(self, deployment: str) -> str:
+        return self._kubectl("rollout", "restart", self._target(deployment)).strip()
+
+    def rollback(self, deployment: str, revision: int) -> str:
+        target = self._target(deployment)
+        if not target.startswith("deployment/"):
+            return f"error: rollback is only supported for deployments, not {deployment}"
+        args = ["rollout", "undo", target]
+        if int(revision) > 0:
+            args.append(f"--to-revision={int(revision)}")
+        return self._kubectl(*args).strip()
+
+    def scale(self, deployment: str, replicas: int) -> str:
+        return self._kubectl("scale", self._target(deployment), f"--replicas={int(replicas)}").strip()

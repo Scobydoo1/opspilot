@@ -1,0 +1,101 @@
+"""Single-use HMAC-SHA256 approval tokens for action tools.
+
+A token is `base64url(payload).hex(hmac)`, payload = {tool, args, nonce, exp}.
+`agent/approval.py` mints one after a human types `y`; the action tool
+verifies it is for exactly this tool and these args, not expired, and not
+used before.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import threading
+import time
+from pathlib import Path
+
+DEFAULT_TTL_S = 120
+
+
+class InvalidToken(Exception):
+    pass
+
+
+def approval_key() -> str:
+    return os.environ.get("OPSPILOT_APPROVAL_KEY", "")
+
+
+def _canonical(obj) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"))
+
+
+def _sign(body: str, key: str) -> str:
+    return hmac.new(key.encode(), body.encode(), hashlib.sha256).hexdigest()
+
+
+def mint(tool: str, args: dict, key: str, ttl_s: int = DEFAULT_TTL_S, now: float | None = None) -> str:
+    if not key or len(key) < 16:
+        raise InvalidToken("approval key missing or shorter than 16 characters (set OPSPILOT_APPROVAL_KEY)")
+    now = time.time() if now is None else now
+    payload = {"tool": tool, "args": args, "nonce": secrets.token_hex(16), "exp": int(now + ttl_s)}
+    body = base64.urlsafe_b64encode(_canonical(payload).encode()).decode().rstrip("=")
+    return f"{body}.{_sign(body, key)}"
+
+
+class NonceRegistry:
+    """Remembers used nonces until they expire; optionally persisted to a file
+    so a restarted MCP server still rejects replays."""
+
+    def __init__(self, path: str | os.PathLike | None = None):
+        self.path = Path(path) if path else None
+        self._lock = threading.Lock()
+        self._used: dict[str, int] = {}
+
+    def _load(self) -> dict[str, int]:
+        if self.path and self.path.exists():
+            try:
+                return {k: int(v) for k, v in json.loads(self.path.read_text(encoding="utf-8")).items()}
+            except (ValueError, OSError):
+                return {}
+        return dict(self._used)
+
+    def consume(self, nonce: str, exp: int, now: float) -> None:
+        with self._lock:
+            used = {k: v for k, v in self._load().items() if v >= now}
+            if nonce in used:
+                raise InvalidToken("token already used")
+            used[nonce] = exp
+            self._used = used
+            if self.path:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps(used), encoding="utf-8")
+
+
+def verify(token: str, tool: str, args: dict, key: str, registry: NonceRegistry,
+           now: float | None = None) -> dict:
+    """Return the payload or raise InvalidToken. Consumes the token."""
+    if not key:
+        raise InvalidToken("approval key not configured on the server")
+    now = time.time() if now is None else now
+    try:
+        body, sig = token.split(".", 1)
+    except (AttributeError, ValueError):
+        raise InvalidToken("malformed token") from None
+    if not hmac.compare_digest(_sign(body, key), sig):
+        raise InvalidToken("bad signature")
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    except ValueError:
+        raise InvalidToken("malformed token") from None
+    if payload.get("tool") != tool:
+        raise InvalidToken(f"token is for {payload.get('tool')!r}, not {tool!r}")
+    if _canonical(payload.get("args")) != _canonical(args):
+        raise InvalidToken("token was approved for different arguments")
+    if int(payload.get("exp", 0)) < now:
+        raise InvalidToken("token expired")
+    registry.consume(str(payload.get("nonce")), int(payload["exp"]), now)
+    return payload

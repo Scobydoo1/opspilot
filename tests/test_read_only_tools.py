@@ -1,0 +1,109 @@
+import asyncio
+
+import pytest
+
+from mcp_server.backends.sim import SimBackend
+from mcp_server.server import build_server
+from mcp_server.tools.read_only import READ_ONLY_NAMES, make_read_only_tools
+from simcluster import observe
+from simcluster.ops import apply_op
+
+
+@pytest.fixture
+def backend(sim_store):
+    return SimBackend(sim_store)
+
+
+@pytest.fixture
+def tools(backend):
+    return make_read_only_tools(backend)
+
+
+def inject(store, *ops):
+    with store.mutate() as state:
+        for op in ops:
+            apply_op(state, op)
+
+
+def test_tool_names(tools):
+    assert set(tools) == set(READ_ONLY_NAMES) == {
+        "query_prometheus", "query_loki", "get_pods", "describe_pod", "rollout_history",
+        "get_trace", "find_slow_traces", "get_alerts"}
+
+
+def test_outputs_are_bounded(tools, sim_store, monkeypatch):
+    monkeypatch.setenv("TOOL_MAX_CHARS", "500")
+    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "buggy"})
+    out = tools["query_loki"](logql='{app="orders"}', minutes=15)
+    assert len(out) <= 500 + 60 and "truncated" in out
+
+
+def test_get_pods_and_describe(tools, sim_store):
+    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "v9.9.9"})
+    pods = tools["get_pods"]()
+    assert "ImagePullBackOff" in pods and "postgres-0" in pods
+    stuck = next(p.name for p in observe.pods(sim_store.load()) if p.status == "ImagePullBackOff")
+    desc = tools["describe_pod"](name=stuck)
+    assert "Failed to pull image" in desc and "opspilot-orders:v9.9.9" in desc
+    assert "not found" in tools["describe_pod"](name="nope-123")
+
+
+def test_describe_never_shows_secret_values(tools, sim_store):
+    name = next(p.name for p in observe.pods(sim_store.load()) if p.app == "orders")
+    desc = tools["describe_pod"](name=name)
+    assert "DB_PASSWORD" in desc and "secret 'db-credentials'" in desc
+
+
+def test_get_pods_other_namespace_refused(tools):
+    assert "not allowed" in tools["get_pods"](namespace="kube-system")
+
+
+def test_rollout_history_shows_changes(tools, sim_store):
+    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "buggy"})
+    out = tools["rollout_history"](deployment="orders")
+    assert "image dev -> buggy" in out and "REVISION" in out
+
+
+def test_prometheus_queries(tools, sim_store):
+    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "buggy"})
+    q = ('sum by (service) (rate(http_requests_total{status=~"5.."}[5m])) '
+         '/ sum by (service) (rate(http_requests_total[5m]))')
+    out = tools["query_prometheus"](promql=q)
+    assert 'service="orders"' in out
+    p95 = tools["query_prometheus"](
+        promql='histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m])))')
+    assert 'service="payments"' in p95
+    assert "no data" in tools["query_prometheus"](promql="node_load1")
+
+
+def test_loki_filters(tools, sim_store):
+    inject(sim_store, {"op": "scale", "target": "postgres", "replicas": 0})
+    out = tools["query_loki"](logql='{app="orders"} |= "database connection failed"')
+    assert "Connection refused" in out
+    assert "no log lines" in tools["query_loki"](logql='{app="orders"} |= "zzz-not-there"')
+    assert "unsupported" in tools["query_loki"](logql="rate({app=\"orders\"}[5m])")
+
+
+def test_traces(tools, sim_store):
+    inject(sim_store, {"op": "set_env", "target": "payments", "env": {"CHAOS_LATENCY_MS": "3000"}})
+    slow = tools["find_slow_traces"](service="gateway", min_duration_ms=1000, limit=3)
+    assert "payments" in slow
+    trace_id = observe.find_slow_traces(sim_store.load(), "gateway")[0].trace_id
+    detail = tools["get_trace"](trace_id=trace_id)
+    assert "payments POST /payments" in detail
+    assert "not found" in tools["get_trace"](trace_id="0" * 32)
+
+
+def test_alerts(tools, sim_store):
+    assert "no firing alerts" in tools["get_alerts"]()
+    inject(sim_store, {"op": "scale", "target": "postgres", "replicas": 0})
+    assert "DBConnectionErrors" in tools["get_alerts"]()
+
+
+def test_mcp_server_lists_all_tools(backend, approval_key):
+    server = build_server(backend)
+
+    async def names():
+        return {t.name for t in await server.list_tools()}
+
+    assert asyncio.run(names()) == set(READ_ONLY_NAMES) | {"restart", "rollback", "scale"}

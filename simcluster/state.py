@@ -128,7 +128,8 @@ def baseline(good_tag: str = "dev", now: float | None = None) -> SimState:
     }
     for w in workloads.values():
         w.active = w.template()
-        w.revisions = [{"revision": 1, "template": w.template(), "change_cause": "initial deploy"}]
+        w.revisions = [{"revision": 1, "template": w.template(), "change_cause": "initial deploy",
+                        "created": now - 3600}]
     return SimState(workloads=workloads, secrets=[SECRET_NAME], good_tag=good_tag, clock=now)
 
 

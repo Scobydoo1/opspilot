@@ -66,11 +66,11 @@ def start_problem(state: SimState, w: Workload, template: dict) -> str | None:
     return None
 
 
-def _record_revision(w: Workload, cause: str) -> None:
+def _record_revision(w: Workload, cause: str, clock: float) -> None:
     template = w.template()
     revisions = [r for r in w.revisions if r["template"] != template]
     next_no = max(r["revision"] for r in w.revisions) + 1 if w.revisions else 1
-    revisions.append({"revision": next_no, "template": template, "change_cause": cause})
+    revisions.append({"revision": next_no, "template": template, "change_cause": cause, "created": clock})
     w.revisions = revisions[-10:]  # revisionHistoryLimit: 10
 
 
@@ -80,7 +80,7 @@ def _change_template(state: SimState, w: Workload, cause: str, **changes) -> boo
         setattr(w, k, v)
     if w.template() == before:
         return False
-    _record_revision(w, cause)
+    _record_revision(w, cause, state.clock)
     w.changed_at = state.clock
     return True
 
@@ -185,7 +185,8 @@ def _rollback(state, op):
             raise OpError(f'unable to find specified revision {wanted} in history')
         target = matches[0]
     w.apply_template(target["template"])
-    _record_revision(w, target["change_cause"])
+    _record_revision(w, target["change_cause"], state.clock)
+    w.changed_at = state.clock
     return f"deployment.apps/{w.name} rolled back"
 
 
