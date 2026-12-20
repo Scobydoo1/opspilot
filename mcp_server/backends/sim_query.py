@@ -15,9 +15,12 @@ from simcluster import observe
 from simcluster.model import BASE_MEMORY_MB, analyze
 from simcluster.state import APP_NAMES, SimState
 
+# Listed in the "no data" hint shown to the model. chaos_memory_allocated_bytes is
+# still answered (the real services export it too) but not advertised: its name
+# would point the model at the injected fault.
 KNOWN_METRICS = (
     "http_requests_total", "http_request_duration_seconds_bucket", "db_connection_errors_total",
-    "chaos_memory_allocated_bytes", "kube_pod_container_status_restarts_total", "kube_pod_status_ready",
+    "kube_pod_container_status_restarts_total", "kube_pod_status_ready",
     "kube_pod_container_status_waiting_reason", "kube_pod_container_status_last_terminated_reason",
     "container_cpu_usage_seconds_total", "container_cpu_cfs_throttled_periods_total",
     "container_memory_working_set_bytes", "kube_pod_container_resource_limits",

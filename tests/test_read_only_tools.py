@@ -107,3 +107,11 @@ def test_mcp_server_lists_all_tools(backend, approval_key):
         return {t.name for t in await server.list_tools()}
 
     assert asyncio.run(names()) == set(READ_ONLY_NAMES) | {"restart", "rollback", "scale"}
+
+
+def test_no_data_hint_does_not_name_the_chaos_metric(tools, sim_store):
+    hint = tools["query_prometheus"](promql="node_load1")
+    assert "no data" in hint and "http_requests_total" in hint
+    assert "chaos" not in hint
+    out = tools["query_prometheus"](promql="chaos_memory_allocated_bytes")  # still answered, just not advertised
+    assert "no data" not in out and 'service="orders"' in out
