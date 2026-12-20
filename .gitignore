@@ -31,3 +31,6 @@ deploy/terraform/.terraform.lock.hcl
 .vscode/
 .DS_Store
 Thumbs.db
+
+# superpowers scratch (review packages, ledger)
+.superpowers/
