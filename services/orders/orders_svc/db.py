@@ -5,11 +5,15 @@ from datetime import datetime, timezone
 
 from sqlalchemy import Column, DateTime, Float, Integer, MetaData, String, Table, create_engine, text
 from sqlalchemy.engine import URL, Engine
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.pool import StaticPool
 
 from . import observability as obs
 from .settings import Settings
+
+# Connection-level failures only (not IntegrityError/DataError). PoolTimeoutError = pool exhausted.
+CONNECTION_ERRORS = (OperationalError, InterfaceError, PoolTimeoutError)
 
 metadata = MetaData()
 orders_table = Table(
@@ -31,7 +35,7 @@ def build_engine(s: Settings) -> Engine:
         return create_engine(s.database_url, **kw)
     url = URL.create("postgresql+psycopg", username=s.db_user, password=s.db_password,
                      host=s.db_host, port=s.db_port, database=s.db_name)
-    return create_engine(url, pool_size=s.db_pool_size, max_overflow=0, pool_pre_ping=True,
+    return create_engine(url, pool_size=s.db_pool_size, max_overflow=0, pool_pre_ping=True, pool_timeout=3,
                          connect_args={"connect_timeout": 3})
 
 
@@ -42,9 +46,9 @@ def init_db(engine: Engine, timeout_s: float, sleep=time.sleep) -> None:
         try:
             metadata.create_all(engine)
             return
-        except DBAPIError as exc:
+        except CONNECTION_ERRORS as exc:
             if time.monotonic() >= deadline:
-                obs.log.error("database connection failed", extra={"error": obs.fmt_exc(exc.orig or exc)})
+                obs.log.error("database connection failed", extra={"error": obs.fmt_exc(getattr(exc, "orig", None) or exc)})
                 logging.shutdown()
                 sys.exit(1)
             sleep(1)

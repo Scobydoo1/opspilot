@@ -104,3 +104,45 @@ def test_ready_503_on_db_failure(make_client):
     assert r.status_code == 503
     assert r.json()["status"] == "not ready"
     assert counter() == before + 1
+
+
+def test_pool_timeout_is_db_failure(make_client, capsys):
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+    client, reqs = make_client()
+
+    def _raise(*a, **k):
+        raise PoolTimeout("QueuePool limit of size 5 overflow 0 reached, connection timed out, timeout 3.00")
+    event.listen(client.app.state.engine, "before_cursor_execute", _raise)
+    before = counter()
+    r = client.post("/orders", json={"item": "x", "amount": 3})
+    assert r.status_code == 503 and r.json() == {"detail": "database unavailable"}
+    assert counter() == before + 1
+    out = capsys.readouterr().out
+    assert "database connection failed" in out and "QueuePool limit" in out
+
+
+def test_integrity_error_is_not_db_unavailable(make_client):
+    from sqlalchemy.exc import IntegrityError
+
+    client, _ = make_client()
+
+    def _raise(*a, **k):
+        raise IntegrityError("INSERT", {}, Exception("unique violation"))
+    event.listen(client.app.state.engine, "before_cursor_execute", _raise)
+    before = counter()
+    r = client.post("/orders", json={"item": "x", "amount": 3})
+    assert r.status_code == 500
+    assert counter() == before
+
+
+def test_bad_request_id_replaced(make_client):
+    client, reqs = make_client()
+    r = client.post("/orders", json={"item": "x", "amount": 1}, headers={"X-Request-ID": "bad id!"})
+    assert r.headers["x-request-id"] != "bad id!" and len(r.headers["x-request-id"]) == 32
+    assert reqs[0].headers["x-request-id"] == r.headers["x-request-id"]
+
+
+def test_pool_timeout_configured():
+    from orders_svc.settings import Settings
+    assert db.build_engine(Settings.from_env()).pool.timeout() == 3

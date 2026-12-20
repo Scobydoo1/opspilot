@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import insert, update
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError
 
 from . import chaos, db
 from . import observability as obs
@@ -68,9 +67,9 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     async def ready():
         try:
             await run_in_threadpool(db.ping, engine)
-        except DBAPIError as exc:
+        except db.CONNECTION_ERRORS as exc:
             db.record_db_error(exc)
-            return JSONResponse({"status": "not ready", "reason": obs.fmt_exc(exc.orig or exc)}, status_code=503)
+            return JSONResponse({"status": "not ready", "reason": obs.fmt_exc(getattr(exc, "orig", None) or exc)}, status_code=503)
         return {"status": "ready"}
 
     @app.get("/metrics")
@@ -88,7 +87,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         rid = obs.request_id_var.get()
         try:
             order_id = await run_in_threadpool(insert_order, order.item, order.amount, rid)
-        except DBAPIError as exc:
+        except db.CONNECTION_ERRORS as exc:
             db.record_db_error(exc)
             return JSONResponse(DB_DOWN, status_code=503)
 
@@ -108,7 +107,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
         try:
             await run_in_threadpool(set_status, order_id, status)
-        except DBAPIError as exc:
+        except db.CONNECTION_ERRORS as exc:
             db.record_db_error(exc)
             return JSONResponse(DB_DOWN, status_code=503)
         return JSONResponse({"id": order_id, "item": order.item, "amount": order.amount,
@@ -120,7 +119,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 async def _safe_set_status(fn, order_id: int, status: str) -> None:
     try:
         await run_in_threadpool(fn, order_id, status)
-    except DBAPIError as exc:
+    except db.CONNECTION_ERRORS as exc:
         db.record_db_error(exc)
 
 

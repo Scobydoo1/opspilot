@@ -63,12 +63,13 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             chaos.buggy_process(payload)
         try:
             r = await request.app.state.client.post(f"{settings.orders_url}/orders", json=payload, headers=headers())
-            if r.status_code >= 500:
+            if not r.is_success:
                 raise httpx.HTTPStatusError(f"orders returned {r.status_code}", request=r.request, response=r)
-        except httpx.HTTPError as exc:
+            data = r.json()
+        except (httpx.HTTPError, ValueError) as exc:
             obs.log.error("downstream call failed", extra={"error": obs.fmt_exc(exc)})
             return JSONResponse({"detail": "orders service unavailable"}, status_code=502)
-        return JSONResponse(r.json(), status_code=r.status_code)
+        return JSONResponse(data, status_code=r.status_code)
 
     return app
 

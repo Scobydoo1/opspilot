@@ -9,3 +9,4 @@ opentelemetry-instrumentation-httpx==0.67b2
 SQLAlchemy==2.1.10
 psycopg[binary]==3.3.10
 opentelemetry-instrumentation-sqlalchemy==0.67b2
+greenlet==3.5.6

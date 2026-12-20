@@ -3,6 +3,7 @@ import contextvars
 import json
 import logging
 import sys
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ CHAOS_MEMORY = Gauge("chaos_memory_allocated_bytes", "Memory retained by the cha
 
 request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
 _tracing_on = False
+_RID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _EXTRA_KEYS = ("method", "path", "status", "duration_ms", "error")
 
 
@@ -99,7 +101,8 @@ log = logging.getLogger(LOGGER_NAME)
 def install_middleware(app: FastAPI, service: str) -> None:
     @app.middleware("http")
     async def observe(request: Request, call_next):
-        rid = request.headers.get("x-request-id") or uuid.uuid4().hex
+        incoming = request.headers.get("x-request-id", "")
+        rid = incoming if _RID_RE.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(rid)
         start = time.perf_counter()
         try:

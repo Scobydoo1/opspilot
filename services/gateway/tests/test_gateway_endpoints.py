@@ -85,3 +85,35 @@ def test_validation_422(payload, make_client, orders_ok):
     client, rec = make_client(orders_ok)
     assert client.post("/orders", json=payload).status_code == 422
     assert rec.requests == []
+
+
+def test_orders_non_json_body_gives_502(make_client, orders_ok, capsys):
+    client, _ = make_client(lambda req: httpx.Response(201, content=b"<html>oops</html>"))
+    r = client.post("/orders", json={"item": "b", "amount": 1})
+    assert r.status_code == 502
+    assert r.json() == {"detail": "orders service unavailable"}
+    assert "downstream call failed" in capsys.readouterr().out
+
+
+def test_orders_4xx_gives_502(make_client, orders_ok):
+    client, _ = make_client(lambda req: httpx.Response(404, json={"detail": "x"}))
+    assert client.post("/orders", json={"item": "b", "amount": 1}).status_code == 502
+
+
+import pytest
+
+
+@pytest.mark.parametrize("bad", ["x" * 65, "a b", "a;b"])
+def test_bad_request_id_replaced(make_client, orders_ok, bad):
+    client, rec = make_client(orders_ok)
+    r = client.post("/orders", json={"item": "b", "amount": 1}, headers={"X-Request-ID": bad})
+    rid = r.headers["x-request-id"]
+    assert rid != bad and len(rid) == 32
+    assert rec.requests[0].headers["x-request-id"] == rid
+
+
+def test_request_id_64_chars_ok(make_client, orders_ok):
+    client, _ = make_client(orders_ok)
+    rid = "a-_" * 21 + "z"
+    r = client.get("/health", headers={"X-Request-ID": rid})
+    assert r.headers["x-request-id"] == rid
