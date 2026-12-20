@@ -59,7 +59,8 @@ def make_read_only_tools(backend: Backend) -> dict[str, Callable[..., str]]:
 
     def find_slow_traces(service: str, min_duration_ms: int = 1000, limit: int = 5) -> str:
         """Find recent traces (Tempo) that pass through a service and are slower than
-        min_duration_ms, with the slowest child span of each."""
+        min_duration_ms, with the span that has the most self time in each (its own
+        duration minus the time spent in its child spans)."""
         return _guard(lambda: backend.find_slow_traces(service, min_duration_ms, limit))
 
     def get_trace(trace_id: str) -> str:

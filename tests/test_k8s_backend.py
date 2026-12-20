@@ -114,3 +114,58 @@ def test_actions_build_kubectl(backend):
 
 def test_backend_refuses_unknown_namespace(backend):
     assert "not allowed" in backend.get_pods("kube-system")
+
+
+def _span(span_id, parent, name, start_ms, end_ms, code=0):
+    return {"spanId": span_id, "parentSpanId": parent, "name": name, "status": {"code": code},
+            "startTimeUnixNano": str(int(start_ms * 1e6)), "endTimeUnixNano": str(int(end_ms * 1e6))}
+
+
+def _batch(service, *spans):
+    return {"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": service}}]},
+            "scopeSpans": [{"spans": list(spans)}]}
+
+
+SLOW_ID, GONE_ID = "a" * 32, "b" * 32
+# gateway -> orders -> (orders INSERT, payments -> payments INSERT); payments holds 2810 ms of its own
+SLOW_TRACE = {"batches": [
+    _batch("gateway", _span("g", "", "POST /orders", 0, 3000)),
+    _batch("orders", _span("o", "g", "POST /orders", 100, 2950), _span("od", "o", "INSERT orders", 110, 115)),
+    _batch("payments", _span("p", "o", "POST /payments", 120, 2940, code=2),
+           _span("pd", "p", "INSERT payments", 130, 140)),
+]}
+
+
+def tempo_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/search":
+        return httpx.Response(200, json={"traces": [
+            {"traceID": SLOW_ID, "rootServiceName": "gateway", "rootTraceName": "POST /orders", "durationMs": 3000},
+            {"traceID": GONE_ID, "rootServiceName": "gateway", "rootTraceName": "POST /orders", "durationMs": 2500}]})
+    if request.url.path == f"/api/traces/{SLOW_ID}":
+        return httpx.Response(200, json=SLOW_TRACE)
+    return httpx.Response(404)
+
+
+def test_find_slow_traces_names_span_with_most_self_time():
+    b = K8sBackend(runner=Runner(), http=httpx.Client(transport=httpx.MockTransport(tempo_handler)),
+                   tempo_url="http://tempo")
+    out = b.find_slow_traces("payments", 1000, 5).splitlines()
+    assert out[0] == "2 trace(s) through payments slower than 1000 ms:"
+    # same shape as the sim backend's line
+    assert out[1] == (f"- {SLOW_ID} 3000 ms root=gateway POST /orders status=ERROR "
+                      "most self-time: payments POST /payments 2810 ms")
+    assert out[2].startswith(f"- {GONE_ID} 2500 ms root=gateway POST /orders") and "most self-time" not in out[2]
+
+
+def test_self_time_counts_overlapping_children_once():
+    from mcp_server.backends.k8s import most_self_time
+
+    spans = [{"span_id": "r", "parent_id": None, "service": "gateway", "name": "root", "start": 0, "end": 1000e6,
+              "duration_ms": 1000.0},
+             {"span_id": "a", "parent_id": "r", "service": "orders", "name": "a", "start": 0, "end": 600e6,
+              "duration_ms": 600.0},
+             {"span_id": "b", "parent_id": "r", "service": "orders", "name": "b", "start": 100e6, "end": 700e6,
+              "duration_ms": 600.0}]
+    span, self_ms = most_self_time(spans)
+    assert span["span_id"] in ("a", "b") and self_ms == 600.0  # root keeps 1000 - 700 = 300, not 1000 - 1200
+    assert most_self_time([]) is None

@@ -18,6 +18,34 @@ from mcp_server.backends.base import ALLOWED_TARGETS, WORKLOAD_KIND, Backend
 
 _NAME = re.compile(r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
 _TRACE_ID = re.compile(r"^[0-9a-fA-F]{16,32}$|^[A-Za-z0-9+/=]{16,44}$")
+MAX_SLOW_TRACES = 10  # find_slow_traces fetches each returned trace once
+
+
+def most_self_time(spans: list[dict]) -> tuple[dict, float] | None:
+    """The span with the most self time, and that time in ms. Self time = the
+    span's duration minus the part covered by its direct children (the union of
+    their start/end intervals, so parallel children are not counted twice)."""
+    children: dict[str, list[dict]] = {}
+    for s in spans:
+        if s.get("parent_id"):
+            children.setdefault(s["parent_id"], []).append(s)
+    best: tuple[dict, float] | None = None
+    for s in spans:
+        covered, cur = 0, None  # cur = (start, end) of the merged interval being built
+        for c in sorted(children.get(s["span_id"], []), key=lambda c: c["start"]):
+            a, b = max(c["start"], s["start"]), min(c["end"], s["end"])
+            if b <= a:
+                continue
+            if cur is None or a > cur[1]:
+                covered += (cur[1] - cur[0]) if cur else 0
+                cur = (a, b)
+            else:
+                cur = (cur[0], max(cur[1], b))
+        covered += (cur[1] - cur[0]) if cur else 0
+        self_ms = s["duration_ms"] - covered / 1e6
+        if best is None or self_ms > best[1]:
+            best = (s, self_ms)
+    return best
 
 
 class K8sBackend(Backend):
@@ -166,14 +194,10 @@ class K8sBackend(Backend):
             out.append(f"{stamp} {pod} {line}")
         return "\n".join(out)
 
-    def get_trace(self, trace_id: str) -> str:
-        trace_id = trace_id.strip()
-        if not _TRACE_ID.match(trace_id):
-            return f"invalid trace id {trace_id!r}"
-        try:
-            data = self._get(f"{self.tempo_url}/api/traces/{trace_id}")
-        except httpx.HTTPError as exc:
-            return f"trace {trace_id} not found ({exc})"
+    def _trace_spans(self, trace_id: str) -> list[dict]:
+        """Spans of one Tempo trace (start/end in ns), sorted by start. Raises
+        httpx.HTTPError or ValueError when Tempo cannot return it."""
+        data = self._get(f"{self.tempo_url}/api/traces/{trace_id}")
         batches = data.get("batches") or data.get("resourceSpans") or data.get("trace", {}).get("resourceSpans", [])
         spans = []
         for batch in batches:
@@ -181,31 +205,56 @@ class K8sBackend(Backend):
                             if a.get("key") == "service.name"), "?")
             for scope in batch.get("scopeSpans", []) or batch.get("instrumentationLibrarySpans", []):
                 for s in scope.get("spans", []):
-                    dur = (int(s.get("endTimeUnixNano", 0)) - int(s.get("startTimeUnixNano", 0))) / 1e6
+                    start, end = int(s.get("startTimeUnixNano", 0)), int(s.get("endTimeUnixNano", 0))
                     code = str(s.get("status", {}).get("code", ""))
                     spans.append({"span_id": s.get("spanId"), "parent_id": s.get("parentSpanId") or None,
-                                  "service": service, "name": s.get("name", "?"), "duration_ms": dur,
-                                  "start": int(s.get("startTimeUnixNano", 0)),
+                                  "service": service, "name": s.get("name", "?"), "duration_ms": (end - start) / 1e6,
+                                  "start": start, "end": end,
                                   "status": "ERROR" if code in ("2", "STATUS_CODE_ERROR") else "OK"})
         spans.sort(key=lambda s: s["start"])
+        return spans
+
+    def get_trace(self, trace_id: str) -> str:
+        trace_id = trace_id.strip()
+        if not _TRACE_ID.match(trace_id):
+            return f"invalid trace id {trace_id!r}"
+        try:
+            spans = self._trace_spans(trace_id)
+        except (httpx.HTTPError, ValueError) as exc:
+            return f"trace {trace_id} not found ({exc})"
         return text.trace_text(trace_id, spans)
 
     def find_slow_traces(self, service: str, min_duration_ms: int = 1000, limit: int = 5) -> str:
+        """Tempo search, then one get-trace call per returned trace (at most
+        MAX_SLOW_TRACES) to name the span with the most self time, like the sim."""
         if service not in ALLOWED_TARGETS:
             return f"unknown service {service!r}"
         q = f'{{ resource.service.name = "{service}" && duration > {int(min_duration_ms)}ms }}'
         now = int(time.time())
+        limit = max(1, min(int(limit), MAX_SLOW_TRACES))
         try:
-            data = self._get(f"{self.tempo_url}/api/search", q=q, limit=int(limit), start=now - 3600, end=now)
+            data = self._get(f"{self.tempo_url}/api/search", q=q, limit=limit, start=now - 3600, end=now)
         except httpx.HTTPError as exc:
             return f"error: tempo search failed: {exc}"
-        found = data.get("traces", [])
+        found = data.get("traces", [])[:limit]
         if not found:
             return f"no traces through {service} slower than {min_duration_ms} ms in the last hour"
         lines = [f"{len(found)} trace(s) through {service} slower than {min_duration_ms} ms:"]
         for t in found:
-            lines.append(f"- {t.get('traceID')} {t.get('durationMs', '?')} ms root={t.get('rootServiceName')} "
-                         f"{t.get('rootTraceName')}")
+            trace_id = str(t.get("traceID", ""))
+            head = (f"- {trace_id} {t.get('durationMs', '?')} ms root={t.get('rootServiceName')} "
+                    f"{t.get('rootTraceName')}")
+            try:
+                spans = self._trace_spans(trace_id) if _TRACE_ID.match(trace_id) else []
+            except (httpx.HTTPError, ValueError):
+                spans = []
+            worst = most_self_time(spans)
+            if worst is None:
+                lines.append(f"{head} (spans not available)")
+                continue
+            span, self_ms = worst
+            status = "ERROR" if any(s["status"] == "ERROR" for s in spans) else "OK"
+            lines.append(f"{head} status={status} most self-time: {span['service']} {span['name']} {self_ms:.0f} ms")
         return "\n".join(lines)
 
     def get_alerts(self) -> str:
