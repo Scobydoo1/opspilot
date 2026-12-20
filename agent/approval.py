@@ -1,0 +1,69 @@
+"""Human approval for proposed actions.
+
+interactive: print each valid proposed action, ask y/N, mint a single-use
+approval token on 'y'/'yes' only. Blocked actions are shown but never asked.
+no-action:   never asks, never approves (used by the eval).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from agent.guardrails import validate_action
+from mcp_server.tokens import DEFAULT_TTL_S, mint
+
+MODES = ("interactive", "no-action")
+
+
+@dataclass
+class ApprovedAction:
+    tool: str
+    args: dict
+    token: str
+    reason: str = ""
+
+
+def describe(action: dict) -> str:
+    args = ", ".join(f"{k}={v}" for k, v in action.get("args", {}).items())
+    return f"{action.get('tool')}({args})"
+
+
+class ApprovalGate:
+    def __init__(self, mode: str = "interactive", key: str | None = None, input_fn=None, print_fn=print,
+                 ttl_s: int = DEFAULT_TTL_S):
+        if mode not in MODES:
+            raise ValueError(f"approval mode must be one of {MODES}, not {mode!r}")
+        self.mode = mode
+        self.key = key
+        self.input_fn = input_fn or (lambda prompt: input(prompt))  # resolved at call time
+        self.print_fn = print_fn
+        self.ttl_s = ttl_s
+        self.decisions: list[dict] = []
+
+    def _decide(self, action: dict, decision: str) -> None:
+        self.decisions.append({"tool": action.get("tool"), "args": action.get("args"), "decision": decision})
+
+    def review(self, actions: list[dict]) -> list[ApprovedAction]:
+        approved: list[ApprovedAction] = []
+        for action in actions or []:
+            reason = validate_action(action)
+            if reason:
+                self.print_fn(f"BLOCKED {describe(action)}: {reason}")
+                self._decide(action, f"blocked: {reason}")
+                continue
+            if self.mode == "no-action":
+                self._decide(action, "skipped (no-action mode)")
+                continue
+            self.print_fn(f"\nProposed action: {describe(action)}\n  reason: {action.get('reason', '')}")
+            try:
+                answer = self.input_fn("Approve this action? [y/N] ")
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if str(answer).strip().lower() in ("y", "yes"):
+                token = mint(action["tool"], action["args"], self.key or "", ttl_s=self.ttl_s)
+                approved.append(ApprovedAction(action["tool"], dict(action["args"]), token, action.get("reason", "")))
+                self._decide(action, "approved")
+            else:
+                self.print_fn("  not approved; nothing will run")
+                self._decide(action, "rejected")
+        return approved

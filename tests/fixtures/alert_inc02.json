@@ -1,0 +1,53 @@
+{
+  "version": "4",
+  "groupKey": "{}/{namespace=\"opspilot\"}:{namespace=\"opspilot\"}-7d752308",
+  "truncatedAlerts": 0,
+  "status": "firing",
+  "receiver": "opspilot-agent",
+  "groupLabels": {
+    "namespace": "opspilot"
+  },
+  "commonLabels": {
+    "alertname": "HighErrorRate",
+    "severity": "critical",
+    "namespace": "opspilot"
+  },
+  "commonAnnotations": {},
+  "externalURL": "http://kube-prometheus-stack-alertmanager.observability:9093",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "HighErrorRate",
+        "severity": "critical",
+        "namespace": "opspilot",
+        "service": "gateway"
+      },
+      "annotations": {
+        "summary": "High 5xx ratio on gateway",
+        "description": "5xx ratio on gateway is 0.87 (threshold 0.05)"
+      },
+      "startsAt": "2026-12-20T19:06:35.595Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://kube-prometheus-stack-prometheus.observability:9090/graph",
+      "fingerprint": "e597e7f800ee9f36"
+    },
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "HighErrorRate",
+        "severity": "critical",
+        "namespace": "opspilot",
+        "service": "orders"
+      },
+      "annotations": {
+        "summary": "High 5xx ratio on orders",
+        "description": "5xx ratio on orders is 0.87 (threshold 0.05)"
+      },
+      "startsAt": "2026-12-20T19:06:35.595Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://kube-prometheus-stack-prometheus.observability:9090/graph",
+      "fingerprint": "7f895e61ab9f56a7"
+    }
+  ]
+}

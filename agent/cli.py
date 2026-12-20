@@ -1,0 +1,104 @@
+"""OpsPilot agent CLI.
+
+    python -m agent.cli --backend sim --alert-file tests/fixtures/alert_inc02.json
+    python -m agent.cli --backend sim --from-sim                 # alert built from the simulated cluster
+    python -m agent.cli --backend sim --from-sim --scripted tests/fixtures/scripted_inc02.json   # offline demo
+    python -m agent.cli serve --port 8080                         # Alertmanager webhook receiver
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    """Minimal .env reader (KEY=VALUE lines); real environment variables win."""
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip().strip('"').strip("'")
+        if value:
+            os.environ.setdefault(key.strip(), value)
+
+
+def _llm(args):
+    from agent.llm import AnthropicLLM, ScriptedLLM
+
+    if args.scripted:
+        return ScriptedLLM.from_file(args.scripted)
+    return AnthropicLLM(model=args.model, effort=args.effort)
+
+
+def _tools(args):
+    from agent.tool_client import MCPTools
+
+    if args.transport == "inprocess":
+        from mcp_server.backends import get_backend
+
+        return MCPTools.inprocess(get_backend(args.backend))
+    return MCPTools.stdio({"OPSPILOT_BACKEND": args.backend})
+
+
+def main(argv: list[str] | None = None) -> int:
+    _load_dotenv()
+    parser = argparse.ArgumentParser(prog="agent", description="OpsPilot incident agent")
+    parser.add_argument("command", nargs="?", default="diagnose", choices=["diagnose", "serve"])
+    parser.add_argument("--backend", default=os.environ.get("OPSPILOT_BACKEND", "sim"), choices=["k8s", "sim"])
+    parser.add_argument("--alert-file", help="Alertmanager webhook JSON to diagnose")
+    parser.add_argument("--from-sim", action="store_true", help="build the alert from the simulated cluster")
+    parser.add_argument("--mode", default="interactive", choices=["interactive", "no-action"])
+    parser.add_argument("--model", default=os.environ.get("LLM_MODEL"))
+    parser.add_argument("--effort", default=os.environ.get("LLM_EFFORT", "medium"))
+    parser.add_argument("--scripted", help="replay a scripted LLM (offline demo; not a real model)")
+    parser.add_argument("--transport", default="stdio", choices=["stdio", "inprocess"])
+    parser.add_argument("--port", type=int, default=int(os.environ.get("AGENT_WEBHOOK_PORT", 8080)))
+    parser.add_argument("--host", default=os.environ.get("AGENT_WEBHOOK_HOST", "0.0.0.0"))
+    parser.add_argument("--log-dir", default="logs")
+    args = parser.parse_args(argv)
+
+    from agent.runner import ensure_approval_key, handle_alert
+
+    ensure_approval_key()
+
+    if args.command == "serve":
+        from agent.webhook import serve
+
+        with _tools(args) as tools:
+            llm = _llm(args)
+            serve(args.port, lambda payload: handle_alert(payload, mode=args.mode, backend_name=args.backend,
+                                                          llm=llm, tools=tools, log_dir=args.log_dir),
+                  host=args.host)
+        return 0
+
+    if args.from_sim:
+        if args.backend != "sim":
+            parser.error("--from-sim needs --backend sim")
+        from simcluster import observe
+        from simcluster.state import SimStore
+
+        alert = observe.webhook_payload(SimStore().load())
+        if alert["status"] != "firing":
+            print("no alerts are firing in the simulated cluster; inject one with: python -m chaos.cli run INC-02")
+            return 1
+    elif args.alert_file:
+        alert = json.loads(Path(args.alert_file).read_text(encoding="utf-8"))
+    else:
+        parser.error("give --alert-file or --from-sim (or use `serve`)")
+
+    with _tools(args) as tools:
+        result = handle_alert(alert, mode=args.mode, backend_name=args.backend, llm=_llm(args), tools=tools,
+                              log_dir=args.log_dir)
+    return 0 if result["diagnosis"].get("stopped") in ("submitted", "budget") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

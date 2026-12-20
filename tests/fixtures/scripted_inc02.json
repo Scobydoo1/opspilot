@@ -1,0 +1,24 @@
+[
+  [
+    {"type": "text", "text": "Start with what is firing."},
+    {"type": "tool_use", "name": "get_alerts", "input": {}}
+  ],
+  [
+    {"type": "tool_use", "name": "get_pods", "input": {}},
+    {"type": "tool_use", "name": "rollout_history", "input": {"deployment": "orders"}}
+  ],
+  [
+    {"type": "tool_use", "name": "query_loki", "input": {"logql": "{app=\"orders\"} |= \"unhandled exception\"", "minutes": 15}}
+  ],
+  [
+    {"type": "tool_use", "name": "submit_diagnosis", "input": {
+      "summary": "orders was rolled out to image tag buggy, which raises KeyError 'currency' on every order; gateway errors are a symptom.",
+      "causes": [{"category": "bad_deploy", "component": "orders", "explanation": "revision 2 (image :buggy) fails after the payment call with KeyError: 'currency'"}],
+      "evidence": ["rollout_history orders: revision 2 image dev -> buggy", "orders log: \"error\": \"KeyError: 'currency'\"", "HighErrorRate on orders and gateway"],
+      "confidence": 0.9,
+      "proposed_actions": [{"tool": "rollback", "deployment": "orders", "revision": 1, "replicas": null, "reason": "revision 1 (image :dev) served without errors"}],
+      "escalate": false,
+      "escalation_reason": ""
+    }}
+  ]
+]
