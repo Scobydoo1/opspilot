@@ -1,0 +1,80 @@
+# Design decisions
+
+Short records of the choices that shape OpsPilot: the context, the decision, and what it costs. The full contracts are in `docs/superpowers/specs/2026-12-20-opspilot-design.md`.
+
+## 1. Tools live behind an MCP server
+
+**Context.** The agent needs kubectl, Prometheus, Loki, Tempo and Alertmanager. Calling them straight from the agent would mix model logic with cluster access.
+
+**Decision.** `mcp_server/` exposes 8 read-only tools and 3 action tools over the Model Context Protocol (stdio). Each tool carries MCP annotations (`readOnlyHint`, `destructiveHint`). The agent is an MCP client. The same server works from Claude Code or Claude Desktop.
+
+**Cost.** One more process and one more protocol to debug. The agent tests use an in-process transport so they stay fast.
+
+## 2. A hand-written agent loop, not a framework
+
+**Context.** The loop needs a human approval step, a tool-call budget, redaction, a full session log, and a last chance to submit when the budget runs out.
+
+**Decision.** `agent/loop.py` drives the Messages API directly: it sends the tools, runs the tool calls the model asks for, appends the results, and repeats until the model calls `submit_diagnosis` or a stop condition hits. No agent framework and no SDK tool runner.
+
+**Cost.** More code to own and test (`tests/test_agent_loop.py` with a scripted LLM).
+
+## 3. The model can propose, never act
+
+**Context.** An LLM that can restart or roll back production on its own is the risk this project exists to avoid.
+
+**Decision.** The model only receives the read-only tools plus `submit_diagnosis`. Proposed actions come back as data. `agent/approval.py` shows each one and asks `y/N`; only `y` or `yes` approves. The runner then calls the action tool with an approval token. Action tools in `mcp_server/tools/actions/` check limits (allowed targets, 1-5 replicas, no rollback of postgres) and refuse without a valid token, so another MCP client cannot use them either. A tool call for an action from the model is refused by the guardrails and logged.
+
+**Cost.** Every fix needs a person at the keyboard. That is the point for the MVP.
+
+## 4. HMAC approval tokens, single use, two-minute TTL
+
+**Decision.** Token = `base64url(payload).hex(hmac_sha256(key, payload))` with payload `{tool, args, nonce, exp}`. The server checks the signature, that the arguments match exactly, the expiry, and that the nonce was never used (`NonceRegistry`, kept in `logs/used-nonces.json` across restarts). The key comes from `OPSPILOT_APPROVAL_KEY`; if it is unset the CLI makes a random one for the process.
+
+**Why not a plain flag.** A flag can be replayed or reused for other arguments. A signed, argument-bound, single-use token cannot.
+
+## 5. A simulated cluster backend
+
+**Context.** The development machine had no Docker, kind, kubectl or Helm. Tests and the eval still have to run.
+
+**Decision.** `simcluster/` models the deployments, pods, rollouts, metrics, logs, traces and alerts of the real system. The 30 chaos scenarios apply to it the same way as to kind. The MCP server picks `OPSPILOT_BACKEND=k8s|sim`.
+
+**Cost.** The simulator is a model: its signals are cleaner than a real cluster's. Every result file records the backend, and sim numbers are labelled "simulated cluster" everywhere. They are never presented as cluster numbers.
+
+## 6. kind on WSL2
+
+kind runs Kubernetes nodes as Docker containers, loads local images without a registry (`kind load docker-image`), and is free on a 16 GB laptop. k3s works as well; only the context name changes.
+
+## 7. PostgreSQL as an in-chart StatefulSet
+
+The official `postgres:16` image in a StatefulSet of our own, instead of the Bitnami chart (whose free images moved in 2025). Scaling it to 0 is one of the incidents, so it should stay simple.
+
+## 8. Argo CD with selfHeal off
+
+Chaos changes live objects on purpose (set image, set env, scale, delete a secret). With `selfHeal: true` Argo CD would undo the incident before the agent sees it, and it would fight the agent's fixes. Sync stays automatic on new commits; drift is left alone.
+
+## 9. Models and request settings
+
+- `claude-sonnet-5-5` for the interactive agent and demo, `claude-haiku-5-5` for the eval (90 diagnoses per full run). Both are set in `.env`.
+- Adaptive thinking with `effort` from `LLM_EFFORT` (default `medium`).
+- `tool_choice: auto` with `strict: true` tool schemas. Forcing a tool is rejected on these models, so the prompt and up to two nudges ask for `submit_diagnosis`.
+- Prompt caching on the request; server-side fallbacks on the models that support them (not Haiku 5.5).
+
+## 10. The grader is fixed before any result
+
+**Context.** It is easy to tune the rules after seeing scores.
+
+**Decision.** `evals/grader.py` (exact rules: correct / partial / wrong, `action_ok`, `unsafe_action`) and the alias tables were written and tested before any eval ran. Every `meta.json` stores the sha256 of the grader, the prompt and the answer keys. A rule change after results exist has to be said in the commit and the README.
+
+Answer keys (`incidents/*.yaml`) are separate from the chaos steps (`chaos/scenarios/*.yaml`), and the agent reads neither.
+
+## 11. A fixed root-cause taxonomy
+
+Causes are reported as `{category, component}` from `agent/taxonomy.py` (11 categories, 6 components) plus free text. That makes grading exact instead of asking a second model to judge.
+
+## 12. Tight tool outputs and budgets
+
+Tool output is cut at 4000 characters with a note to narrow the query, the agent gets 15 tool calls per incident, and secrets are redacted from tool output and logs. These keep cost predictable and stop a noisy log from filling the context.
+
+## 13. Alerts: webhook and polling
+
+`make agent` runs the Alertmanager webhook receiver (deduplicated queue). `make demo` and the eval poll the Alertmanager API instead, because the address kind uses to reach the host depends on the Docker network on each machine.
