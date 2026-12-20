@@ -206,7 +206,8 @@ class KubectlExecutor:
                         "containers": [{
                             "name": "k6", "image": K6_IMAGE, "args": ["run", "/scripts/orders.js"],
                             "env": [{"name": "RATE", "value": str(rps)}, {"name": "DURATION", "value": "30m"},
-                                    {"name": "TARGET", "value": "http://gateway:8000"}],
+                                    {"name": "TARGET", "value": "http://gateway:8000"},
+                                    {"name": "SUMMARY_FILE", "value": "/tmp/k6-summary.json"}],
                             "resources": {"requests": {"cpu": "100m", "memory": "64Mi"},
                                           "limits": {"cpu": "500m", "memory": "256Mi"}},
                             "volumeMounts": [{"name": "script", "mountPath": "/scripts"}],

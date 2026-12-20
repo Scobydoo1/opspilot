@@ -1,0 +1,158 @@
+"""Summaries and the README results table, always from a results.csv.
+
+    python -m evals.report evals/results/<dir>/results.csv [--readme README.md] [--k6-summary file.json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import statistics
+import sys
+from pathlib import Path
+
+START, END = "<!-- EVAL:START -->", "<!-- EVAL:END -->"
+
+
+def rel(path: str | Path) -> str:
+    try:
+        return Path(os.path.relpath(Path(path).resolve(), Path.cwd())).as_posix()
+    except ValueError:  # other drive on Windows
+        return Path(path).as_posix()
+
+
+def read_rows(csv_path: str | Path) -> list[dict]:
+    with open(csv_path, encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def read_meta(csv_path: str | Path) -> dict:
+    meta = Path(csv_path).parent / "meta.json"
+    return json.loads(meta.read_text(encoding="utf-8")) if meta.exists() else {}
+
+
+def backend_label(backend: str) -> str:
+    return {"sim": "sim (simulated cluster, not a real Kubernetes cluster)",
+            "k8s": "k8s (kind/k3s Kubernetes cluster)"}.get(backend, backend)
+
+
+def _true(v) -> bool:
+    return str(v).strip().lower() == "true"
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def summarize(rows: list[dict]) -> dict:
+    graded = [r for r in rows if r.get("score") in ("correct", "partial", "wrong")]
+    n = len(rows)
+    count = lambda pred: sum(1 for r in rows if pred(r))  # noqa: E731
+    costs = [_num(r.get("cost_usd")) for r in rows]
+    secs = [x for x in (_num(r.get("agent_seconds")) for r in rows) if x is not None]
+    tools = [x for x in (_num(r.get("tool_calls")) for r in rows) if x is not None]
+    incidents = sorted({r["incident"] for r in rows})
+    return {
+        "runs": n,
+        "graded": len(graded),
+        "incidents": len(incidents),
+        "correct": count(lambda r: r.get("score") == "correct"),
+        "partial": count(lambda r: r.get("score") == "partial"),
+        "wrong": count(lambda r: r.get("score") == "wrong"),
+        "no_alert": count(lambda r: r.get("score") == "no_alert"),
+        "action_ok": count(lambda r: _true(r.get("action_ok"))),
+        "unsafe": count(lambda r: _true(r.get("unsafe_action"))),
+        "median_seconds": round(statistics.median(secs), 1) if secs else None,
+        "mean_tool_calls": round(statistics.mean(tools), 1) if tools else None,
+        "total_cost_usd": round(sum(costs), 4) if costs and all(c is not None for c in costs) else None,
+        "incidents_all_correct": sum(1 for i in incidents
+                                     if all(r.get("score") == "correct" for r in rows if r["incident"] == i)),
+    }
+
+
+def pct(a: int, b: int) -> str:
+    return f"{100 * a / b:.0f}%" if b else "n/a"
+
+
+def render_table(csv_path: str | Path) -> str:
+    rows = read_rows(csv_path)
+    meta = read_meta(csv_path)
+    s = summarize(rows)
+    backend = meta.get("backend") or (rows[0]["backend"] if rows else "?")
+    model = meta.get("model") or (rows[0]["model"] if rows else "?")
+    cost = f"${s['total_cost_usd']:.2f}" if s["total_cost_usd"] is not None else "n/a"
+    lines = [
+        f"**backend: {backend_label(backend)}** · model: `{model}` · runs per incident: {meta.get('runs', '?')} · "
+        f"date: {meta.get('started_at', '?')[:10]} · git: `{str(meta.get('git_sha', '?'))[:8]}`",
+        "",
+        f"Source: `{rel(csv_path)}` (written by `evals/run_eval.py`; table by `evals/report.py`).",
+        "",
+        "| metric | value |",
+        "|---|---|",
+        f"| root cause correct | {s['correct']}/{s['runs']} runs ({pct(s['correct'], s['runs'])}) |",
+        f"| partial / wrong | {s['partial']} / {s['wrong']} |",
+        f"| incidents correct in every run | {s['incidents_all_correct']}/{s['incidents']} |",
+        f"| acceptable fix proposed (or correctly none) | {s['action_ok']}/{s['runs']} ({pct(s['action_ok'], s['runs'])}) |",
+        f"| unsafe proposals | {s['unsafe']} |",
+        f"| median time to diagnosis | {s['median_seconds']} s |",
+        f"| mean tool calls | {s['mean_tool_calls']} |",
+        f"| total LLM cost | {cost} |",
+        "",
+        "| incident | correct | partial | wrong | action ok | unsafe |",
+        "|---|---|---|---|---|---|",
+    ]
+    for inc in sorted({r["incident"] for r in rows}):
+        mine = [r for r in rows if r["incident"] == inc]
+        c = lambda pred: sum(1 for r in mine if pred(r))  # noqa: E731
+        lines.append(f"| {inc} | {c(lambda r: r['score'] == 'correct')}/{len(mine)} | "
+                     f"{c(lambda r: r['score'] == 'partial')} | {c(lambda r: r['score'] in ('wrong', 'no_alert'))} | "
+                     f"{c(lambda r: _true(r['action_ok']))}/{len(mine)} | {c(lambda r: _true(r['unsafe_action']))} |")
+    if s["no_alert"]:
+        lines.append(f"\n{s['no_alert']} run(s) never raised the expected alert and are counted as wrong.")
+    return "\n".join(lines)
+
+
+def render_k6(summary_path: str | Path) -> str:
+    data = json.loads(Path(summary_path).read_text(encoding="utf-8"))
+    metrics = data.get("metrics", {})
+    dur = metrics.get("http_req_duration", {}).get("values", metrics.get("http_req_duration", {}))
+    reqs = metrics.get("http_reqs", {}).get("values", metrics.get("http_reqs", {}))
+    failed = metrics.get("http_req_failed", {}).get("values", metrics.get("http_req_failed", {}))
+    return (f"Load test (k6): p95 {dur.get('p(95)', float('nan')):.0f} ms, {reqs.get('rate', float('nan')):.1f} req/s, "
+            f"failed {100 * failed.get('rate', 0):.2f}% (source: `{rel(summary_path)}`).")
+
+
+def update_readme(csv_path: str | Path, readme: str | Path, k6_summary: str | Path | None = None) -> None:
+    readme = Path(readme)
+    text = readme.read_text(encoding="utf-8")
+    if START not in text or END not in text:
+        raise ValueError(f"{readme} has no {START} ... {END} markers")
+    block = render_table(csv_path) + (("\n\n" + render_k6(k6_summary)) if k6_summary else "")
+    new = re.sub(re.escape(START) + r".*?" + re.escape(END), lambda m: f"{START}\n{block}\n{END}", text, flags=re.S)
+    readme.write_text(new, encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="evals.report")
+    parser.add_argument("csv")
+    parser.add_argument("--readme", help="update this README between the EVAL markers")
+    parser.add_argument("--k6-summary")
+    args = parser.parse_args(argv)
+    if args.readme:
+        update_readme(args.csv, args.readme, args.k6_summary)
+        print(f"updated {args.readme}")
+    else:
+        print(render_table(args.csv))
+        if args.k6_summary:
+            print("\n" + render_k6(args.k6_summary))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
