@@ -1,0 +1,45 @@
+package dev.opspilot.payments;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.slf4j.event.KeyValuePair;
+import org.springframework.boot.logging.structured.StructuredLogFormatter;
+
+/** One JSON object per line with the keys every OpsPilot service logs. */
+public class JsonLogFormatter implements StructuredLogFormatter<ILoggingEvent> {
+
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    @Override
+    public String format(ILoggingEvent event) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ts", event.getInstant().toString());
+        out.put("level", event.getLevel() == Level.WARN ? "WARNING" : event.getLevel().toString());
+        out.put("service", Metrics.SERVICE);
+        out.put("msg", event.getFormattedMessage());
+        String requestId = event.getMDCPropertyMap().get(RequestIdFilter.MDC_KEY);
+        if (requestId != null) {
+            out.put("request_id", requestId);
+        }
+        if (event.getKeyValuePairs() != null) {
+            for (KeyValuePair kv : event.getKeyValuePairs()) {
+                out.put(kv.key, kv.value);
+            }
+        }
+        IThrowableProxy t = event.getThrowableProxy();
+        if (t != null && !out.containsKey("error")) {
+            String cls = t.getClassName();
+            out.put("error", cls.substring(cls.lastIndexOf('.') + 1) + ": " + t.getMessage());
+        }
+        try {
+            return mapper.writeValueAsString(out) + "\n";
+        } catch (JsonProcessingException e) {
+            return "{\"level\":\"ERROR\",\"service\":\"payments\",\"msg\":\"log formatting failed\"}\n";
+        }
+    }
+}

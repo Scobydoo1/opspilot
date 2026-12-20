@@ -1,0 +1,147 @@
+package dev.opspilot.payments;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@AutoConfigureObservability
+@ActiveProfiles("test")
+class PaymentsApiTest {
+
+    @Autowired MockMvc mvc;
+    @Autowired PaymentRepository repository;
+    @Autowired ChaosSettings chaos;
+
+    @AfterEach
+    void resetChaos() {
+        chaos.setErrorRate(0);
+        chaos.setLatencyMs(0);
+        chaos.setMemoryMbPerMin(0);
+        chaos.setVariant("stable");
+    }
+
+    private static final String BODY = "{\"order_id\": 42, \"amount\": 12.50}";
+
+    @Test
+    void createPaymentReturns201AndPersists() throws Exception {
+        long before = repository.count();
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").isNumber())
+                .andExpect(jsonPath("$.order_id").value(42))
+                .andExpect(jsonPath("$.amount").value(12.5))
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(repository.count()).isEqualTo(before + 1);
+    }
+
+    @Test
+    void nonPositiveAmountIs422() throws Exception {
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"order_id\": 1, \"amount\": 0}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").exists());
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"order_id\": 1, \"amount\": -3}"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void missingOrMalformedBodyIs422() throws Exception {
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content("{\"amount\": 5}"))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content("not json"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void healthShape() throws Exception {
+        mvc.perform(get("/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"))
+                .andExpect(jsonPath("$.service").value("payments"))
+                .andExpect(jsonPath("$.version").value("dev"));
+    }
+
+    @Test
+    void readyWithDatabase() throws Exception {
+        mvc.perform(get("/ready"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"));
+    }
+
+    @Test
+    void metricsExposeContractNames() throws Exception {
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated());
+        String text = mvc.perform(get("/metrics")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(text)
+                .contains("http_requests_total{")
+                .contains("http_request_duration_seconds_bucket{")
+                .contains("db_connection_errors_total{service=\"payments\"")
+                .contains("chaos_memory_allocated_bytes{service=\"payments\"")
+                .contains("path=\"/payments\"")
+                .contains("le=\"0.005\"")
+                .contains("le=\"10.0\"");
+    }
+
+    @Test
+    void requestIdEchoedWhenProvided() throws Exception {
+        mvc.perform(get("/health").header("X-Request-ID", "abc123"))
+                .andExpect(header().string("X-Request-ID", "abc123"));
+    }
+
+    @Test
+    void requestIdGeneratedWhenMissing() throws Exception {
+        String id = mvc.perform(get("/health")).andReturn().getResponse().getHeader("X-Request-ID");
+        assertThat(id).matches("[0-9a-f]{32}");
+    }
+
+    @Test
+    void errorRateOneGives500ButHealthStaysUp() throws Exception {
+        chaos.setErrorRate(1.0);
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.detail").value("internal error"));
+        mvc.perform(get("/health")).andExpect(status().isOk());
+        mvc.perform(get("/ready")).andExpect(status().isOk());
+    }
+
+    @Test
+    void buggyVariantGives500() throws Exception {
+        chaos.setVariant("buggy");
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.detail").value("internal error"));
+        mvc.perform(get("/health")).andExpect(status().isOk());
+    }
+
+    @Test
+    void latencyIsApplied() throws Exception {
+        chaos.setLatencyMs(150);
+        long t0 = System.nanoTime();
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated());
+        assertThat((System.nanoTime() - t0) / 1_000_000).isGreaterThanOrEqualTo(150);
+    }
+
+    @Test
+    void unknownPathIs404NotServerError() throws Exception {
+        mvc.perform(get("/nope")).andExpect(status().isNotFound());
+    }
+}
