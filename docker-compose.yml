@@ -1,0 +1,54 @@
+# Local run without Kubernetes: docker compose up --build
+services:
+  postgres:
+    image: postgres:16
+    command: postgres -c max_connections=${POSTGRES_MAX_CONNECTIONS:-100}
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      ORDERS_PASSWORD: ${ORDERS_PASSWORD:-orders}
+      PAYMENTS_PASSWORD: ${PAYMENTS_PASSWORD:-payments}
+    volumes:
+      - ./deploy/postgres-init/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  payments:
+    build: ./services/payments
+    ports:
+      - "8002:8002"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: payments
+      DB_USER: payments
+      DB_PASSWORD: ${PAYMENTS_PASSWORD:-payments}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  orders:
+    build: ./services/orders
+    ports:
+      - "8001:8001"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: orders
+      DB_USER: orders
+      DB_PASSWORD: ${ORDERS_PASSWORD:-orders}
+      PAYMENTS_URL: http://payments:8002
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  gateway:
+    build: ./services/gateway
+    ports:
+      - "8000:8000"
+    environment:
+      ORDERS_URL: http://orders:8001
+    depends_on:
+      - orders
