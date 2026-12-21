@@ -77,6 +77,8 @@ Causes are reported as `{category, component}` from `agent/taxonomy.py` (11 cate
 
 Tool output is cut at 4000 characters with a note to narrow the query, the agent gets 15 tool calls per incident, and secrets are redacted from tool output and logs. These keep cost predictable and stop a noisy log from filling the context.
 
+Redaction is pattern based (see `agent/guardrails.py`), so it errs on the side of hiding: any value under a password, passphrase, secret, token or `*_KEY` name is hidden. One exception: under the exact key `secret`, `secretName` or `secret_name`, a value that is a valid Kubernetes object name is kept, because it names a Secret (`kube_secret_info{secret="db-credentials"}`) and the model needs that name to diagnose a missing Secret. The cost is that a lowercase password written as `secret=hunter2` would be shown.
+
 ## 13. Alerts: webhook and polling
 
 `make agent` runs the Alertmanager webhook receiver (deduplicated queue). `make demo` and the eval poll the Alertmanager API instead, because the address kind uses to reach the host depends on the Docker network on each machine.

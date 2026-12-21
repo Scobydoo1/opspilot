@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from agent.guardrails import (ACTION_TOOLS, READ_ONLY_TOOLS, BudgetExceeded, CallBudget, check_tool_call, printable,
@@ -104,3 +106,72 @@ def test_printable_replaces_control_characters(raw, expected):
 def test_printable_keeps_newlines_and_text():
     assert printable("line 1\nline 2: p95 3.1 s -> café") == "line 1\nline 2: p95 3.1 s -> café"
     assert printable(None) == "None" and printable(3) == "3"
+
+
+# ------------------------------------------------------------------ redaction gaps (S3) and k8s names (L6)
+@pytest.mark.parametrize("raw,secret", [
+    ("OPSPILOT_APPROVAL_KEY=0123456789abcdef0123", "0123456789abcdef0123"),
+    ("SECRET_KEY: django-insecure-abc", "django-insecure-abc"),
+    ('{"webhook-key": "w3bh00k"}', "w3bh00k"),
+    ("passphrase: correct horse battery", "correct"),
+    ("SSH_PASSPHRASE='open sesame'", "open sesame"),
+    ("pushed with ghp_0123456789abcdefghijklmnopqrstuvwxyz", "ghp_0123456789abcdefghijklmnopqrstuvwxyz"),
+    ("gho_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 expired", "gho_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"),
+    ("github_pat_11ABCDEFG0123456789_abcdefghijk", "github_pat_11ABCDEFG0123456789_abcdefghijk"),
+    ("slack xoxb-1234-5678-abcdef", "xoxb-1234-5678-abcdef"),
+    ("xoxp-11-22-33-aabbcc and xoxs-9-8", "xoxp-11-22-33-aabbcc"),
+    ("secret=Hunter2!", "Hunter2!"),                       # not a Kubernetes name: still a value
+    ('client_secret: "Zm9vYmFy"', "Zm9vYmFy"),
+    ("JWT_SECRET=abc-def", "abc-def"),                     # env var, not the k8s reference form
+])
+def test_redact_covers_keys_tokens_and_passphrases(raw, secret):
+    out = redact(raw)
+    assert secret not in out and "[REDACTED]" in out
+
+
+@pytest.mark.parametrize("line", [
+    'kube_secret_info{namespace="opspilot",secret="db-credentials"} 1',
+    "secretName: db-credentials",
+    "secret_name=opspilot-webhook-token",
+    'MountVolume.SetUp failed for volume "creds" : secret "db-credentials" not found',
+    '"max_tokens": 16000',
+    "input_tokens=1200 output_tokens=150",
+    "password authentication failed for user \"orders\"",
+    "DB_PASSWORD: <set to the key 'orders-password' in secret 'db-credentials'>",
+])
+def test_redact_keeps_kubernetes_names_and_counts(line):
+    assert redact(line) == line
+
+
+def test_redact_obj_hides_values_under_key_names():
+    out = redact_obj({"OPSPILOT_APPROVAL_KEY": "abc123", "passphrase": "p", "input_tokens": 12,
+                      "secret": "db-credentials", "SECRET": "db-credentials", "client_secret": "Zm9v"})
+    assert out["OPSPILOT_APPROVAL_KEY"] == "[REDACTED]" and out["passphrase"] == "[REDACTED]"
+    assert out["SECRET"] == "[REDACTED]" and out["client_secret"] == "[REDACTED]"
+    assert out["input_tokens"] == 12 and out["secret"] == "db-credentials"  # an alert label naming a Secret
+
+
+def test_approval_key_never_reaches_the_session_log(sim_store, approval_key, tmp_path):
+    """A pod env dump that contains the approval key: redacted in what the model sees and in the log."""
+    from agent.llm import ScriptedLLM
+    from agent.runner import handle_alert
+
+    class LeakyTools:
+        def schemas(self):
+            return [{"name": "describe_pod", "description": "d", "input_schema": {"type": "object"}}]
+
+        def call(self, name, args):
+            return f"Environment:\n  OPSPILOT_APPROVAL_KEY={approval_key}\n  DB_HOST: postgres"
+
+    llm = ScriptedLLM([
+        [{"type": "tool_use", "name": "describe_pod", "input": {"name": "orders-abc"}}],
+        [{"type": "tool_use", "name": "submit_diagnosis", "input": {
+            "summary": "s", "confidence": 0.5, "evidence": [], "causes": [], "proposed_actions": [],
+            "escalate": True, "escalation_reason": "test"}}]])
+    alert = {"status": "firing", "alerts": [{"labels": {"alertname": "PodNotReady"}, "annotations": {}}]}
+    result = handle_alert(alert, mode="no-action", llm=llm, tools=LeakyTools(), log_dir=tmp_path / "logs",
+                          print_fn=lambda *_: None, backend_name="sim")
+    (log,) = (tmp_path / "logs").glob("*.json")
+    assert approval_key not in log.read_text(encoding="utf-8") and "OPSPILOT_APPROVAL_KEY" in log.read_text("utf-8")
+    assert approval_key not in json.dumps(llm.calls) and "DB_HOST: postgres" in json.dumps(llm.calls)
+    assert result["diagnosis"]["stopped"] == "submitted"

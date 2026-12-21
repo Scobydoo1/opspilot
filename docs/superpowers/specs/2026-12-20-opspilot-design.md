@@ -193,6 +193,13 @@ FastMCP over stdio, `python -m mcp_server.server`. Backend from
 - `guardrails.py`: tool allowlist, namespace/target allowlist, call budget,
   secret redaction for every tool result and log entry, proposed-action
   validation (blocks anything outside the allowlist; nothing deletes data).
+  Redaction hides values under password/passphrase/secret/token/credential
+  keys and any key ending in `_KEY` or `-key` (so `OPSPILOT_APPROVAL_KEY`),
+  URL passwords, bearer tokens, `sk-ant-`, JWTs, AWS key ids, private keys,
+  GitHub (`ghp_`, `gho_`, `github_pat_`...) and Slack (`xox[abprs]-`)
+  tokens. It keeps Kubernetes Secret names (`secret="db-credentials"`,
+  `secretName: ...`), `<set to the key ...>` references and token counts
+  (`max_tokens`), which the model needs and which are not secret.
 - `approval.py`: prints each validated proposed action, asks `y/n`, mints a
   token on `y`. Modes: `interactive`, `no-action` (eval: never asks, never acts).
 - `webhook.py`: `POST /alerts` (Alertmanager v4 JSON), `GET /health`, queue +
