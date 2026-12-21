@@ -317,3 +317,19 @@ def test_make_sim_demo_scripted_needs_no_credentials():
     phony = re.search(r"^\.PHONY:((?:.*\\\n)*.*)$", (ROOT / "Makefile").read_text(encoding="utf-8"), re.M).group(1)
     assert "sim-demo-scripted" in phony.split()
     assert "make sim-demo-scripted" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------ supply chain (S9)
+def test_dependabot_watches_every_ecosystem_weekly():
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    assert config["version"] == 2
+    seen = {(u["package-ecosystem"], u["directory"]) for u in config["updates"]}
+    assert {("pip", "/"), ("pip", "/services/gateway"), ("pip", "/services/orders"),
+            ("maven", "/services/payments"), ("github-actions", "/"),
+            ("docker", "/services/gateway"), ("docker", "/services/orders"), ("docker", "/services/payments")} <= seen
+    assert all(u["schedule"]["interval"] == "weekly" for u in config["updates"])
+
+
+def test_readme_lists_pinning_actions_by_sha_as_a_next_step():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "pin Actions by commit SHA" in readme.split("## Next steps", 1)[1]

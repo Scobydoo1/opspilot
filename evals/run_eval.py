@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import importlib.metadata
 import json
 import os
 import platform
@@ -244,6 +245,17 @@ class K8sEnv:
 
 
 # ------------------------------------------------------------------ main
+def dependency_versions() -> dict[str, str]:
+    """Versions that can change a result: Python, the Anthropic SDK and the MCP SDK."""
+    out = {"python": platform.python_version()}
+    for package in ("anthropic", "mcp"):
+        try:
+            out[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            out[package] = "not installed"
+    return out
+
+
 def models_used(rows: list[dict]) -> list[str]:
     """Models the API says answered (response.model), over all rows."""
     return sorted({m for r in rows for m in str(r.get("models_used") or "").split(";") if m})
@@ -451,7 +463,8 @@ def main(argv: list[str] | None = None) -> int:
             "max_tool_calls": CallBudget().max_calls, "prompt_sha256": sha256_of(PROMPT_PATH),
             "grader_sha256": sha256_of(ROOT / "evals" / "grader.py"),
             "answer_keys_sha256": sha256_of(*INCIDENT_DIR.glob("INC-*.yaml")),
-            "python": platform.python_version(), "argv": sys.argv[1:] if argv is None else argv,
+            "python": platform.python_version(), "versions": dependency_versions(),
+            "argv": sys.argv[1:] if argv is None else argv,
             "models_used": []}
     write_meta(d, meta)  # a crashed run still says what it was
     rows: list[dict] = []

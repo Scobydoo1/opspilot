@@ -96,4 +96,4 @@ _No eval results yet._
 
 ## Next steps
 
-Run the cluster gates from `docs/PROJECT_BRIEF.md`, run the eval on `sim` and on `k8s`, publish the results table, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video.
+Run the cluster gates from `docs/PROJECT_BRIEF.md`, run the eval on `sim` and on `k8s`, publish the results table, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. In CI, pin Actions by commit SHA (they are referenced by tag today; Dependabot, configured in `.github/dependabot.yml`, would then keep the SHAs current).

@@ -251,8 +251,9 @@ FastMCP over stdio, `python -m mcp_server.server`. Backend from
     acceptable fix is checked against the simulated cluster by
     `tests/test_incidents.py`.
 - Output `evals/results/<YYYY-MM-DD>-<backend>-<model>/`: `results.csv` (one
-  row per run), `summary.md`, `meta.json` (git sha, backend, model, runs,
-  timestamps). `evals/report.py` writes the README table between
+  row per run), `summary.md`, `meta.json` (git sha and dirty flag, backend, model, runs,
+  timestamps, status, hashes of the prompt, grader and answer keys, and the
+  Python, `anthropic` and `mcp` versions). `evals/report.py` writes the README table between
   `<!-- EVAL:START -->` and `<!-- EVAL:END -->` from a CSV and labels the
   backend, status and run count (it refuses scripted, human, partial,
   aborted and dirty-tree runs unless `--allow-partial`); `evals/cv_line.py` prints the CV sentences with the source file of

@@ -677,3 +677,30 @@ def test_one_progress_line_per_run_with_measured_values(sim_store, approval_key,
     assert float(first.group(2)) == pytest.approx(float(rows[0]["cost_usd"]), rel=0.01)
     assert float(first.group(1)) == pytest.approx(float(rows[0]["run_seconds"]), abs=0.1)
     assert re.fullmatch(r"\[2/2\] INC-11 run 1/1: error \(\d+(?:\.\d)? s\) .*", lines[1]), lines[1]  # no cost: not shown
+
+
+def test_meta_records_the_dependency_versions(sim_store, approval_key, tmp_path):
+    import importlib.metadata
+    import platform
+
+    out = tmp_path / "results"
+    run_eval.main(["--backend", "sim", "--runs", "1", "--incidents", "INC-02", "--scripted", str(SCRIPT),
+                   "--out-dir", str(out), "--log-dir", str(tmp_path / "logs"), "--quiet"])
+    _, meta, _ = read_result(out)
+    assert meta["python"] == platform.python_version()
+    assert meta["versions"] == {"python": platform.python_version(),
+                                "anthropic": importlib.metadata.version("anthropic"),
+                                "mcp": importlib.metadata.version("mcp")}
+
+
+def test_dependency_versions_say_when_a_package_is_missing(monkeypatch):
+    import importlib.metadata
+
+    def version(name):
+        if name == "mcp":
+            raise importlib.metadata.PackageNotFoundError(name)
+        return "1.2.3"
+
+    monkeypatch.setattr(run_eval.importlib.metadata, "version", version)
+    assert run_eval.dependency_versions()["mcp"] == "not installed"
+    assert run_eval.dependency_versions()["anthropic"] == "1.2.3"

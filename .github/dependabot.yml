@@ -1,0 +1,36 @@
+# Weekly update PRs for every dependency source in the repo. Actions are
+# referenced by tag (not SHA-pinned yet; see README "Next steps").
+version: 2
+updates:
+  - package-ecosystem: pip          # pyproject.toml / requirements-dev.txt (agent, MCP server, tooling)
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: "/services/gateway"
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: "/services/orders"
+    schedule:
+      interval: weekly
+  - package-ecosystem: maven
+    directory: "/services/payments"
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "/services/gateway"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "/services/orders"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "/services/payments"
+    schedule:
+      interval: weekly
