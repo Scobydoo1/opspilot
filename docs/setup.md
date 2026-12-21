@@ -50,6 +50,8 @@ ant auth login       # opens a browser tab; approve there
 ant models list      # one free call to check that it works
 ```
 
+`python -m agent.cli check` makes the same kind of free call (it retrieves the configured model) with the SDK the agent uses. `make demo`, `make sim-demo`, the agent CLI and the eval run this check before they inject a fault or wait for an alert, and stop with one line (run `ant auth login` or set `ANTHROPIC_API_KEY` in `.env`) when it fails.
+
 Option B, an API key from the Claude Console. Put it in `.env` (copied from `.env.example`). `.env` is git-ignored; never commit it.
 
 ```bash

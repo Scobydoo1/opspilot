@@ -134,11 +134,13 @@ AGENT_WEBHOOK_HOST ?= $(shell docker network inspect kind -f '{{(index .IPAM.Con
 agent: ## start the Alertmanager webhook + agent on the kind gateway (needs OPSPILOT_WEBHOOK_TOKEN; asks y/n before any action)
 	$(PY) -m agent.cli serve --backend k8s --host "$(AGENT_WEBHOOK_HOST)"
 
-demo: ## INC-02 end to end on the cluster: inject, wait for the alert, diagnose, approve
+demo: ## INC-02 end to end on the cluster: check credentials, inject, wait for the alert, diagnose, approve
+	$(PY) -m agent.cli check
 	$(PY) -m chaos.cli --backend k8s --context $(CONTEXT) run INC-02
 	$(PY) -m agent.cli --backend k8s --from-alertmanager
 
 sim-demo: ## INC-02 end to end on the simulated cluster (needs Claude credentials)
+	$(PY) -m agent.cli check
 	$(PY) -m chaos.cli --backend sim reset
 	$(PY) -m chaos.cli --backend sim run INC-02
 	$(PY) -m agent.cli --backend sim --from-sim

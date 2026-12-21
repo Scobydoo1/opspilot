@@ -8,10 +8,12 @@ not, re-run the previous incident's restore once and check again; still
 unhealthy = the run is recorded as env_unhealthy), inject the fault, wait for
 an expected alert, run the agent in no-action mode (it never asks and never
 acts), grade it, restore and wait until healthy. After 3 env_unhealthy runs in
-a row the eval stops (meta.json status "aborted_unhealthy"). An exception is
-recorded as score=error and the restore still runs; meta.json and summary.md
-are written even after a crash or Ctrl+C. Results go to
-evals/results/<date>-<backend>-<model>/.
+a row the eval stops (meta.json status "aborted_unhealthy"); after 3 error
+runs in a row it stops too ("aborted_errors"). An exception is recorded as
+score=error and the restore still runs; meta.json and summary.md are written
+even after a crash or Ctrl+C. Before anything is injected, a model run checks
+the Claude credentials with one free call and exits with code 2 if they fail.
+Results go to evals/results/<date>-<backend>-<model>/.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from pathlib import Path
 from agent.alertsource import active_alerts, wait_for_alerts
 from agent.dotenv import load_dotenv
 from agent.guardrails import CallBudget, redact
-from agent.llm import DEFAULT_EVAL_MODEL, AnthropicLLM, ScriptedLLM
+from agent.llm import DEFAULT_EVAL_MODEL, AnthropicLLM, CredentialsError, ScriptedLLM
 from agent.loop import PROMPT_PATH
 from agent.runner import ensure_approval_key, handle_alert
 from agent.tool_client import MCPTools
@@ -49,6 +51,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # Stop the eval after this many env_unhealthy runs in a row: the cluster stays
 # broken, and every further run would only wait out the healthy timeout.
 ABORT_AFTER_UNHEALTHY = 3
+# Stop after this many score=error runs in a row: the LLM API (or the harness)
+# keeps failing, and every further run would only inject, wait and restore.
+ABORT_AFTER_ERRORS = 3
+ABORTED = ("aborted_unhealthy", "aborted_errors")
 
 
 def sha256_of(*paths: Path) -> str:
@@ -228,7 +234,7 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
     if status == "interrupted":
         status = (f"interrupted during {meta.get('interrupted_during') or 'setup'}; partial results "
                   f"({s['runs']} of {len(meta['incidents']) * meta['runs']} runs)")
-    elif status == "aborted_unhealthy":
+    elif status in ABORTED:
         status = (f"aborted: {meta.get('abort_reason')}; partial results "
                   f"({s['runs']} of {len(meta['incidents']) * meta['runs']} runs)")
     answered = ", ".join(f"`{m}`" for m in meta.get("models_used") or []) or "none"
@@ -352,6 +358,13 @@ def main(argv: list[str] | None = None) -> int:
     scenarios = [load_scenario(i.strip()) for i in ids]
     model = "scripted" if args.scripted else args.model
     ensure_approval_key()
+    llm = None if args.scripted else AnthropicLLM(model=args.model, effort=args.effort)
+    try:  # before any inject or alert wait: one free call proves the credentials work
+        if hasattr(llm, "preflight"):
+            llm.preflight()
+    except CredentialsError as exc:
+        print(f"[eval] {exc}")
+        return 2
     env = SimEnv() if args.backend == "sim" else K8sEnv()
     transport = args.transport or ("inprocess" if args.backend == "sim" else "stdio")
     say = (lambda *a: None) if args.quiet else print
@@ -370,9 +383,8 @@ def main(argv: list[str] | None = None) -> int:
     rows: list[dict] = []
     current = None
     last_injected, retried = None, False  # the gate re-runs the last injected scenario's restore once
-    unhealthy_streak = 0
+    unhealthy_streak = error_streak = 0
     try:
-        llm = None if args.scripted else AnthropicLLM(model=args.model, effort=args.effort)
         with env.tools(transport) as tools, open(d / "results.csv", "w", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=FIELDS)
             writer.writeheader()
@@ -383,6 +395,12 @@ def main(argv: list[str] | None = None) -> int:
                     meta["abort_reason"] = (f"the environment was not healthy before {unhealthy_streak} runs in a "
                                             f"row (last: {current}), so the eval stopped; fix the cluster and "
                                             "run the eval again")
+                    break
+                if error_streak >= ABORT_AFTER_ERRORS:  # runs are left, but the API or the harness keeps failing
+                    meta["status"], meta["aborted_after"] = "aborted_errors", current
+                    meta["abort_reason"] = (f"{error_streak} runs in a row ended with score=error (last: {current}: "
+                                            f"{rows[-1].get('error') or 'no detail'}), so the eval stopped; see the "
+                                            "error column, fix the cause and run the eval again")
                     break
                 current = f"{scenario.id} run {run}"
                 say(f"[eval] {scenario.id} run {run}/{args.runs}: {scenario.title}")
@@ -398,17 +416,18 @@ def main(argv: list[str] | None = None) -> int:
                 elif row["score"] == "env_unhealthy":
                     retried = retried or last_injected is not None
                 unhealthy_streak = unhealthy_streak + 1 if row["score"] == "env_unhealthy" else 0
+                error_streak = error_streak + 1 if row["score"] == "error" else 0
             else:
                 meta["status"] = "complete"
     finally:  # also on a crash or Ctrl+C: leave meta.json and summary.md for what ran
-        if meta["status"] not in ("complete", "aborted_unhealthy"):
+        if meta["status"] not in ("complete", *ABORTED):
             meta["status"], meta["interrupted_during"] = "interrupted", current
         meta["finished_at"] = datetime.now(timezone.utc).isoformat()
         meta["models_used"] = models_used(rows)
         write_meta(d, meta)
         write_summary(d, [{k: _text(v) for k, v in r.items()} for r in rows], meta)
     s = summarize([{k: _text(v) for k, v in r.items()} for r in rows])
-    if meta["status"] == "aborted_unhealthy":
+    if meta["status"] in ABORTED:
         print(f"[eval] aborted: {meta['abort_reason']}. Partial results ({s['runs']} runs) -> {rel(d)}")
         return 1
     print(f"[eval] done: {s['correct']}/{s['runs']} correct, {s['action_ok']}/{s['runs']} action ok, "

@@ -18,3 +18,15 @@ def approval_key(monkeypatch):
     key = "test-approval-key-0123456789abcdef"
     monkeypatch.setenv("OPSPILOT_APPROVAL_KEY", key)
     return key
+
+
+@pytest.fixture(autouse=True)
+def no_real_anthropic_client(monkeypatch):
+    """No test may reach the Claude API: a real client cannot even be built. Tests pass a fake client or
+    monkeypatch AnthropicLLM."""
+    import anthropic
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("tests must not create a real Anthropic client (no network in tests)")
+
+    monkeypatch.setattr(anthropic, "Anthropic", refuse)

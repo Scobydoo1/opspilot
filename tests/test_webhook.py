@@ -217,6 +217,17 @@ def test_cli_serve_defaults_to_loopback_and_passes_the_token(tmp_path, monkeypat
     from agent.cli import main as agent_main
 
     _cli_env(tmp_path, monkeypatch, token=f"  {TOKEN}\n")
+
+    class FakeLLM:  # no network: the preflight passes
+        model = "fake"
+
+        def __init__(self, *a, **k):
+            pass
+
+        def preflight(self):
+            pass
+
+    monkeypatch.setattr("agent.llm.AnthropicLLM", FakeLLM)
     seen = {}
     monkeypatch.setattr(webhook, "serve", lambda port, handle, host, token: seen.update(host=host, token=token))
     assert agent_main(["serve", "--backend", "sim", "--transport", "inprocess"]) == 0

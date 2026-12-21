@@ -124,3 +124,71 @@ def test_slow_approver_tokens_still_valid(sim_store, approval_key, tmp_path, mon
     assert len(asked) == 2 and [a["tool"] for a in result["actions"]] == ["rollback", "restart"]
     for a in result["actions"]:
         assert not a["result"].startswith("REFUSED"), a["result"]
+
+
+# ------------------------------------------------------------------ credentials preflight in the CLI (L3, U2)
+import pytest  # noqa: E402
+
+from agent.llm import CredentialsError  # noqa: E402
+
+
+class FailingLLM:
+    def __init__(self, model=None, effort=None, **kw):
+        self.model = model or "claude-sonnet-5-5"
+
+    def preflight(self):
+        raise CredentialsError(f"Claude credentials check failed for {self.model} (AuthenticationError: 401): "
+                               "run `ant auth login` or set ANTHROPIC_API_KEY in .env")
+
+    def create(self, *a, **k):
+        raise AssertionError("no LLM call after a failed preflight")
+
+
+class PassingLLM(FailingLLM):
+    def preflight(self):
+        pass
+
+
+@pytest.mark.parametrize("argv", [
+    ["--backend", "sim", "--from-alertmanager"],
+    ["--backend", "sim", "--from-sim"],
+    ["--backend", "sim", "--alert-file", "tests/fixtures/alert_inc02.json"],
+    ["serve", "--backend", "sim"],
+    ["check"],
+])
+def test_cli_stops_before_waiting_when_credentials_fail(sim_store, approval_key, monkeypatch, capsys, argv):
+    monkeypatch.setattr("agent.llm.AnthropicLLM", FailingLLM)
+    monkeypatch.setattr("agent.alertsource.wait_for_alerts", lambda *a, **k: pytest.fail("must not wait"))
+    monkeypatch.setattr("agent.webhook.serve", lambda *a, **k: pytest.fail("must not serve"))
+    assert agent_main(argv + ["--transport", "inprocess"]) == 2
+    out = capsys.readouterr().out.strip().splitlines()
+    assert len(out) == 1 and "ant auth login" in out[0] and "ANTHROPIC_API_KEY" in out[0]
+
+
+def test_cli_check_passes(sim_store, approval_key, monkeypatch, capsys):
+    monkeypatch.setattr("agent.llm.AnthropicLLM", PassingLLM)
+    assert agent_main(["check"]) == 0
+    assert "credentials work" in capsys.readouterr().out
+
+
+def test_scripted_runs_skip_the_preflight(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("agent.llm.AnthropicLLM", FailingLLM)
+    inject(sim_store, "INC-02")
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    assert agent_main(["--backend", "sim", "--from-sim", "--scripted", str(SCRIPT), "--transport", "inprocess",
+                       "--log-dir", str(tmp_path)]) == 0
+
+
+def test_cli_turns_an_api_auth_error_into_one_line(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    class AuthenticationError(Exception):
+        __module__ = "anthropic"
+
+    class ExpiresMidway(PassingLLM):
+        def create(self, *a, **k):
+            raise AuthenticationError("401 token expired")
+
+    monkeypatch.setattr("agent.llm.AnthropicLLM", ExpiresMidway)
+    inject(sim_store, "INC-02")
+    assert agent_main(["--backend", "sim", "--from-sim", "--transport", "inprocess", "--log-dir", str(tmp_path)]) == 2
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert "AuthenticationError" in last and "ant auth login" in last

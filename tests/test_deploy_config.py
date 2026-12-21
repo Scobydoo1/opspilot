@@ -161,3 +161,10 @@ def test_make_uses_the_venv_python_when_it_exists():
     assert re.search(r"^PY\s*\?=\s*\$\(if \$\(wildcard \.venv/bin/python\),\.venv/bin/python,python3\)$", text, re.M)
     # the venv itself is created by a separate bootstrap Python, not by the venv's own python
     assert "$(BOOTSTRAP_PY) -m venv .venv" in _target("venv") and "$(PY)" not in _target("venv")
+
+
+@pytest.mark.parametrize("target", ["demo", "sim-demo"])
+def test_make_demos_check_credentials_before_injecting(target):
+    lines = [ln.strip() for ln in _target(target).splitlines()[1:] if ln.strip()]
+    assert lines[0] == "$(PY) -m agent.cli check", lines
+    assert any("chaos.cli" in ln for ln in lines[1:])

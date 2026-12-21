@@ -2,8 +2,10 @@
 
 AnthropicLLM calls the Messages API (adaptive thinking, effort from
 LLM_EFFORT, tool_choice auto, top-level prompt caching, server-side refusal
-fallback where the model supports it). ScriptedLLM replays canned responses
-for tests and the offline demo.
+fallback where the model supports it). Its preflight() makes one cheap call
+(models.retrieve for the configured model) so a missing login or key shows up
+before a fault is injected or an alert is awaited. ScriptedLLM replays canned
+responses for tests and the offline demo.
 """
 
 from __future__ import annotations
@@ -21,6 +23,27 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # models that accept the server-side `fallbacks: "default"` parameter (Haiku 5.5 does not)
 SERVER_FALLBACK_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-1",
                           "claude-fable-5-2")
+CREDENTIALS_HINT = "run `ant auth login` or set ANTHROPIC_API_KEY in .env"
+
+
+class CredentialsError(RuntimeError):
+    """The Claude API cannot be used with the configured credentials or model."""
+
+
+def api_error_line(model: str, exc: BaseException, what: str = "Claude credentials check failed") -> str:
+    """One redacted line saying what failed and what to do."""
+    from agent.guardrails import redact
+
+    detail = redact(" ".join(str(exc).split()))[:200]
+    hint = (f"model {model!r} was not found; check LLM_MODEL / EVAL_MODEL in .env"
+            if type(exc).__name__ == "NotFoundError" else CREDENTIALS_HINT)
+    return f"{what} for {model} ({type(exc).__name__}: {detail}): {hint}"
+
+
+def is_api_error(exc: BaseException) -> bool:
+    """An error raised by the Anthropic SDK, or its "no credentials" TypeError."""
+    return (type(exc).__module__.split(".")[0] == "anthropic"
+            or (isinstance(exc, TypeError) and "authentication" in str(exc).lower()))
 
 
 class AnthropicLLM:
@@ -35,6 +58,16 @@ class AnthropicLLM:
 
             client = anthropic.Anthropic(max_retries=4)
         self.client = client
+
+    def preflight(self) -> None:
+        """One cheap, free call that proves the credentials and the model work:
+        models.retrieve for the configured model. Raises CredentialsError."""
+        client = self.client.with_options(max_retries=1, timeout=30) if hasattr(self.client, "with_options") \
+            else self.client
+        try:
+            client.models.retrieve(self.model)
+        except Exception as exc:
+            raise CredentialsError(api_error_line(self.model, exc)) from exc
 
     def create(self, system: str, messages: list, tools: list):
         kwargs = dict(

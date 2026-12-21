@@ -44,3 +44,61 @@ def test_cost():
     assert abs(cost_usd("claude-sonnet-5-5", usage) - 3.0) < 1e-9
     assert abs(cost_usd("claude-haiku-5-5", usage) - 0.15) < 1e-9
     assert cost_usd("scripted", usage) is None
+
+
+# ------------------------------------------------------------------ credentials preflight (L3, U2)
+import pytest  # noqa: E402
+
+from agent.llm import CredentialsError  # noqa: E402
+
+
+class AuthenticationError(Exception):
+    pass
+
+
+class NotFoundError(Exception):
+    pass
+
+
+class ModelsClient(FakeClient):
+    """models.retrieve answers or raises; with_options is recorded. No network."""
+
+    def __init__(self, exc=None):
+        super().__init__()
+        self.exc, self.retrieved, self.options = exc, [], None
+        self.models = SimpleNamespace(retrieve=self.retrieve)
+
+    def with_options(self, **options):
+        self.options = options
+        return self
+
+    def retrieve(self, model_id):
+        self.retrieved.append(model_id)
+        if self.exc:
+            raise self.exc
+        return SimpleNamespace(id=model_id)
+
+
+def test_preflight_retrieves_the_configured_model():
+    client = ModelsClient()
+    AnthropicLLM(model="claude-haiku-5-5", client=client).preflight()
+    assert client.retrieved == ["claude-haiku-5-5"] and client.options["max_retries"] <= 1
+
+
+@pytest.mark.parametrize("exc,hint", [
+    (AuthenticationError("invalid x-api-key"), "ant auth login"),
+    (TypeError('Could not resolve authentication method. Expected either api_key or auth_token to be set.'),
+     "ANTHROPIC_API_KEY"),
+    (NotFoundError("model: claude-nope"), "LLM_MODEL"),
+])
+def test_preflight_failure_is_one_clear_line(exc, hint):
+    with pytest.raises(CredentialsError) as info:
+        AnthropicLLM(model="claude-haiku-5-5", client=ModelsClient(exc)).preflight()
+    msg = str(info.value)
+    assert "\n" not in msg and hint in msg and "claude-haiku-5-5" in msg and type(exc).__name__ in msg
+
+
+def test_preflight_message_is_redacted():
+    with pytest.raises(CredentialsError) as info:
+        AnthropicLLM(model="m", client=ModelsClient(AuthenticationError("bad key sk-ant-api03-SECRETSECRET"))).preflight()
+    assert "SECRET" not in str(info.value)

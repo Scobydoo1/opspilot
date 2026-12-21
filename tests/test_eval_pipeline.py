@@ -503,3 +503,66 @@ def test_cv_line_refuses_scripted_and_human_runs(sim_store, approval_key, tmp_pa
     assert cv_line.main([str(csv_path)]) == 2
     out, err = capsys.readouterr()
     assert out == "" and model in err
+
+
+# ------------------------------------------------------------------ credentials preflight and error abort (L3)
+def test_eval_preflight_failure_injects_nothing(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    from agent.llm import CredentialsError
+
+    class NoCredentials:
+        def __init__(self, model, effort):
+            self.model = model
+
+        def preflight(self):
+            raise CredentialsError("Claude credentials check failed for claude-haiku-5-5 (TypeError: Could not "
+                                   "resolve authentication method): run `ant auth login` or set ANTHROPIC_API_KEY "
+                                   "in .env")
+
+    monkeypatch.setattr(run_eval, "AnthropicLLM", NoCredentials)
+    monkeypatch.setattr(run_eval.SimEnv, "inject", lambda self, s: pytest.fail("must not inject"))
+    monkeypatch.setattr(run_eval, "K8sEnv", lambda: pytest.fail("must not touch the cluster"))
+    out = tmp_path / "results"
+    for backend in ("sim", "k8s"):
+        assert run_eval.main(["--backend", backend, "--runs", "1", "--incidents", "INC-02", "--model",
+                              "claude-haiku-5-5", "--out-dir", str(out), "--log-dir", str(tmp_path / "logs")]) == 2
+        printed = capsys.readouterr().out.strip().splitlines()
+        assert len(printed) == 1 and "ant auth login" in printed[0]
+    assert not out.exists()  # no result directory for a run that never started
+
+
+def test_eval_preflight_runs_once_before_the_first_run(sim_store, approval_key, tmp_path, monkeypatch):
+    calls = []
+
+    class Checked(FlakyLLM):
+        def __init__(self, model, effort):
+            super().__init__(model)
+
+        def preflight(self):
+            calls.append("preflight")
+
+    monkeypatch.setattr(run_eval, "AnthropicLLM", Checked)
+    real_inject = run_eval.SimEnv.inject
+    monkeypatch.setattr(run_eval.SimEnv, "inject", lambda self, s: calls.append("inject") or real_inject(self, s))
+    run_eval.main(["--backend", "sim", "--runs", "1", "--incidents", "INC-02", "--model", "claude-haiku-5-5",
+                   "--out-dir", str(tmp_path / "results"), "--log-dir", str(tmp_path / "logs"), "--quiet"])
+    assert calls == ["preflight", "inject"]
+
+
+def test_eval_aborts_after_three_error_rows_in_a_row(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    out, argv, _ = flaky_eval(tmp_path, monkeypatch, "INC-02,INC-11,INC-03,INC-04,INC-05")
+    assert run_eval.main(argv) == 1
+    state = sim_store.load()
+    assert observe.is_healthy(state) and not observe.firing_alerts(state)
+    rows, meta, summary = read_result(out)
+    assert [r["score"] for r in rows] == ["correct", "error", "error", "error"]  # INC-05 never ran
+    assert meta["status"] == "aborted_errors" and meta["aborted_after"] == "INC-04 run 1"
+    assert "3 runs in a row" in meta["abort_reason"] and "finished_at" in meta
+    assert "- status: aborted" in summary and "4 of 5 runs" in summary
+    assert "aborted" in capsys.readouterr().out
+
+
+def test_no_error_abort_when_the_errors_are_the_last_runs(sim_store, approval_key, tmp_path, monkeypatch):
+    out, argv, _ = flaky_eval(tmp_path, monkeypatch, "INC-02,INC-11,INC-03,INC-04")
+    assert run_eval.main(argv) == 0
+    rows, meta, _ = read_result(out)
+    assert meta["status"] == "complete" and [r["score"] for r in rows].count("error") == 3
