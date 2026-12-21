@@ -9,6 +9,10 @@
 
 Before it waits for an alert or starts serving, a non-scripted run checks the
 credentials with one free API call and stops with exit code 2 if they fail.
+
+Exit codes: 0 diagnosed (and any approved action worked), 1 no alert or no
+diagnosis, 2 setup problem (credentials, webhook address), 3 an approved
+action was refused or failed.
 """
 
 from __future__ import annotations
@@ -91,8 +95,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "serve":
         with _tools(args) as tools:
+            # a fresh LLM per alert: a scripted one replays from its first turn every time
             webhook.serve(args.port, lambda payload: handle_alert(payload, mode=args.mode, backend_name=args.backend,
-                                                                  llm=llm, tools=tools, log_dir=args.log_dir),
+                                                                  llm=_llm(args), tools=tools, log_dir=args.log_dir),
                           host=args.host, token=token)
         return 0
 
@@ -128,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
             raise
         print(f"[opspilot] {api_error_line(llm.model, exc, 'Claude API call failed')}")
         return 2
+    failed = [a for a in result["actions"] if str(a.get("result", "")).startswith(("REFUSED", "error"))]
+    if failed:  # approved, but it did not run or did not work: the incident is not handled
+        print(f"[opspilot] {len(failed)} approved action did not succeed "
+              f"({', '.join(a['tool'] for a in failed)}); check the cluster")
+        return 3
     return 0 if result["diagnosis"].get("stopped") in ("submitted", "budget") else 1
 
 

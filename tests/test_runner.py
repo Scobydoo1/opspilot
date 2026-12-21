@@ -200,3 +200,44 @@ def test_from_sim_hint_names_the_sim_backend(sim_store, approval_key, tmp_path, 
                        "--log-dir", str(tmp_path)]) == 1
     out = capsys.readouterr().out
     assert "python -m chaos.cli --backend sim run INC-02" in out
+
+
+# ------------------------------------------------------------------ exit code and serve (L10)
+def test_cli_exits_3_when_an_approved_action_fails(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    inject(sim_store, "INC-02")
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
+    monkeypatch.setattr("mcp_server.backends.sim.SimBackend.rollback",
+                        lambda self, deployment, revision: (_ for _ in ()).throw(RuntimeError("apiserver gone")))
+    code = agent_main(["--backend", "sim", "--from-sim", "--scripted", str(SCRIPT), "--transport", "inprocess",
+                       "--log-dir", str(tmp_path / "logs")])
+    out = capsys.readouterr().out
+    assert code == 3 and "error: rollback failed" in out and "action did not succeed" in out
+
+
+def test_cli_exits_0_when_the_approved_action_works(sim_store, approval_key, tmp_path, monkeypatch):
+    inject(sim_store, "INC-02")
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
+    assert agent_main(["--backend", "sim", "--from-sim", "--scripted", str(SCRIPT), "--transport", "inprocess",
+                       "--log-dir", str(tmp_path / "logs")]) == 0
+
+
+def test_serve_builds_a_fresh_llm_per_alert(sim_store, approval_key, tmp_path, monkeypatch):
+    """A scripted LLM replays from the start for every alert instead of carrying on where it stopped."""
+    llms, handled = [], []
+
+    def fake_handle_alert(payload, llm=None, **kw):
+        llms.append(llm)
+        handled.append(llm._i)  # turns already replayed when the alert arrives
+        llm.create("s", [], [])
+        return {}
+
+    def fake_serve(port, handle, host="127.0.0.1", token=None):
+        handle({"alerts": []})
+        handle({"alerts": []})
+
+    monkeypatch.setattr("agent.runner.handle_alert", fake_handle_alert)
+    monkeypatch.setattr("agent.webhook.serve", fake_serve)
+    assert agent_main(["serve", "--backend", "sim", "--scripted", str(SCRIPT), "--transport", "inprocess",
+                       "--log-dir", str(tmp_path)]) == 0
+    assert len(llms) == 2 and llms[0] is not llms[1]
+    assert handled == [0, 0]  # both start at the script's first turn

@@ -9,6 +9,7 @@ whatever the token says. The LLM never sees these tools.
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 
 from mcp_server.backends.base import ALLOWED_TARGETS, Backend
@@ -62,7 +63,13 @@ def make_action_tools(backend: Backend, key: str | None = None,
             verify(token, tool, args, key if key is not None else approval_key(), registry)
         except InvalidToken as exc:
             return f"REFUSED: approval token invalid ({exc}); actions need a fresh human approval"
-        return run()
+        try:  # the token is used up now: a crash must still come back as one line, not a traceback
+            return run()
+        except subprocess.TimeoutExpired as exc:
+            return f"error: {tool} failed: timed out after {exc.timeout:g} s; check the cluster before retrying"
+        except Exception as exc:
+            detail = " ".join(str(exc).split())[:300]
+            return f"error: {tool} failed: {type(exc).__name__}: {detail}; check the cluster before retrying"
 
     def restart(deployment: str, approval_token: str = "") -> str:
         """Rollout-restart a workload. Requires a human approval token."""

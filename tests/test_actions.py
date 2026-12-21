@@ -95,3 +95,29 @@ def test_postgres_refusal_says_why(tool, args, words):
 
     reason = check_limits(tool, args)
     assert reason and all(w in reason for w in words), reason
+
+
+# ------------------------------------------------------------------ a backend that raises (L9)
+class BrokenBackend:
+    def restart(self, deployment):
+        raise FileNotFoundError("[WinError 2] kubectl not found")
+
+    def rollback(self, deployment, revision):
+        import subprocess
+        raise subprocess.TimeoutExpired(["kubectl", "rollout", "undo"], 60)
+
+    def scale(self, deployment, replicas):
+        raise RuntimeError("boom\nsecond line")
+
+
+@pytest.mark.parametrize("name,args,detail", [
+    ("restart", {"deployment": "orders"}, "kubectl not found"),
+    ("rollback", {"deployment": "orders", "revision": 1}, "timed out"),
+    ("scale", {"deployment": "orders", "replicas": 2}, "boom"),
+])
+def test_an_action_that_raises_returns_an_error_line(approval_key, name, args, detail):
+    actions = make_action_tools(BrokenBackend(), key=approval_key, registry=NonceRegistry())
+    token = mint(name, args, approval_key)
+    out = actions[name](**args, approval_token=token)
+    assert out.startswith(f"error: {name} failed: ") and detail in out and "\n" not in out
+    assert actions[name](**args, approval_token=token).startswith("REFUSED")  # the token stays used up
