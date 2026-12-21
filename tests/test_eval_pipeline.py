@@ -207,46 +207,141 @@ def test_k8s_reset_reports_unhealthy(monkeypatch, alerts, ready):
     assert env.reset(timeout_s=0) is False
 
 
-class GatedEnv(run_eval.SimEnv):
-    """Stands in for K8sEnv: unhealthy before the 2nd run, and the 3rd restore fails."""
+def _next(answers: list):
+    """Pop the next scripted answer; the last one repeats. An exception is raised."""
+    a = answers.pop(0) if len(answers) > 1 else answers[0]
+    if isinstance(a, Exception):
+        raise a
+    return a
+
+
+class ScriptedEnv(run_eval.SimEnv):
+    """Stands in for K8sEnv: the health gate (reset) and restore answer from
+    scripted lists; every call is recorded in order."""
     name = "k8s"
 
-    def __init__(self):
+    def __init__(self, gate, restores=(True,)):
         super().__init__()
-        self.resets, self.injected, self.restores = [], [], 0
+        self.gate, self.restores, self.calls = list(gate), list(restores), []
 
     def tools(self, transport):
         return super().tools("inprocess")
 
     def reset(self, timeout_s):
-        self.resets.append(timeout_s)
-        return super().reset(timeout_s) and len(self.resets) != 2
+        self.calls.append(f"reset {timeout_s:g}")
+        super().reset(timeout_s)
+        return _next(self.gate)
 
     def inject(self, scenario):
-        self.injected.append(scenario.id)
+        self.calls.append(f"inject {scenario.id}")
         super().inject(scenario)
 
     def restore(self, scenario, timeout_s):
-        self.restores += 1
-        return super().restore(scenario, timeout_s) and self.restores != 2
+        self.calls.append(f"restore {scenario.id}")
+        super().restore(scenario, timeout_s)
+        return _next(self.restores)
+
+
+def gated_eval(tmp_path, monkeypatch, env, incidents):
+    monkeypatch.setattr(run_eval, "K8sEnv", lambda: env)
+    out = tmp_path / "results"
+    code = run_eval.main(["--backend", "k8s", "--runs", "1", "--incidents", incidents, "--scripted", str(SCRIPT),
+                          "--out-dir", str(out), "--log-dir", str(tmp_path / "logs"), "--quiet",
+                          "--healthy-timeout", "42"])
+    return (code, *read_result(out))
 
 
 def test_unhealthy_env_skips_the_run(sim_store, approval_key, tmp_path, monkeypatch):
-    env = GatedEnv()
-    monkeypatch.setattr(run_eval, "K8sEnv", lambda: env)
-    out = tmp_path / "results"
-    assert run_eval.main(["--backend", "k8s", "--runs", "1", "--incidents", "INC-02,INC-11,INC-03", "--scripted",
-                          str(SCRIPT), "--out-dir", str(out), "--log-dir", str(tmp_path / "logs"), "--quiet",
-                          "--healthy-timeout", "42"]) == 0
-    rows, meta, summary = read_result(out)
+    # INC-11: unhealthy, and still unhealthy after re-running INC-02's restore; INC-03's restore fails
+    env = ScriptedEnv(gate=[True, False, False, True], restores=[True, True, False])
+    code, rows, meta, summary = gated_eval(tmp_path, monkeypatch, env, "INC-02,INC-11,INC-03")
+    assert code == 0 and meta["status"] == "complete"
     assert [r["score"] for r in rows][1] == "env_unhealthy"
-    assert env.injected == ["INC-02", "INC-03"] and env.resets == [42.0, 42.0, 42.0]  # gate uses healthy timeout
+    assert env.calls == ["reset 42", "inject INC-02", "restore INC-02",
+                         "reset 42", "restore INC-02", "reset 42",  # gate: re-run the previous restore, re-check
+                         "reset 42", "inject INC-03", "restore INC-03"]
     assert len(list((tmp_path / "logs").glob("*.json"))) == 2  # the agent never ran for INC-11
     assert rows[1]["restore_ok"] == "" and rows[1]["action_ok"] == "False" and "not healthy" in rows[1]["error"]
+    assert "re-ran the restore of INC-02" in rows[1]["error"]
     assert [r["restore_ok"] for r in rows] == ["True", "", "False"]
     assert "| environment not healthy before the run (score=env_unhealthy) | 1 |" in summary
     assert "| restore failed (restore_ok=False) | 1 |" in summary
     assert "| harness or API errors (score=error) | 0 |" in summary
+
+
+def test_gate_reruns_the_previous_restore_and_goes_on_when_that_heals(sim_store, approval_key, tmp_path,
+                                                                      monkeypatch):
+    env = ScriptedEnv(gate=[True, False, True])
+    code, rows, meta, _ = gated_eval(tmp_path, monkeypatch, env, "INC-02,INC-11")
+    assert code == 0 and [r["score"] for r in rows] == ["correct", "wrong"]
+    assert env.calls == ["reset 42", "inject INC-02", "restore INC-02",
+                         "reset 42", "restore INC-02", "reset 42", "inject INC-11", "restore INC-11"]
+    assert rows[1]["error"] == ""
+
+
+def test_eval_aborts_after_three_unhealthy_runs_in_a_row(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    env = ScriptedEnv(gate=[True, False], restores=[False])  # INC-02's restore never heals the cluster
+    code, rows, meta, summary = gated_eval(tmp_path, monkeypatch, env, "INC-02,INC-11,INC-03,INC-04,INC-05")
+    assert code == 1
+    assert [r["score"] for r in rows] == ["correct", "env_unhealthy", "env_unhealthy", "env_unhealthy"]
+    assert env.calls == ["reset 42", "inject INC-02", "restore INC-02",
+                         "reset 42", "restore INC-02", "reset 0",  # restore already waited: re-check once
+                         "reset 42",                                # the previous restore is re-run only once
+                         "reset 42"]                                # 3rd unhealthy run in a row: stop, INC-05 never runs
+    assert meta["status"] == "aborted_unhealthy" and meta["aborted_after"] == "INC-04 run 1"
+    assert "3 runs in a row" in meta["abort_reason"] and "finished_at" in meta
+    assert "- status: aborted" in summary and "3 runs in a row" in summary and "4 of 5 runs" in summary
+    assert "| environment not healthy before the run (score=env_unhealthy) | 3 |" in summary
+    err = capsys.readouterr().out
+    assert "aborted" in err and "3 runs in a row" in err
+
+
+def test_no_abort_when_the_unhealthy_runs_are_the_last_ones(sim_store, approval_key, tmp_path, monkeypatch):
+    env = ScriptedEnv(gate=[True, False], restores=[False])
+    code, rows, meta, _ = gated_eval(tmp_path, monkeypatch, env, "INC-02,INC-11,INC-03,INC-04")
+    assert code == 0 and meta["status"] == "complete"  # nothing was skipped
+    assert [r["score"] for r in rows] == ["correct", "env_unhealthy", "env_unhealthy", "env_unhealthy"]
+
+
+def test_unhealthy_streak_resets_after_a_healthy_run(sim_store, approval_key, tmp_path, monkeypatch):
+    env = ScriptedEnv(gate=[True, False, False, True, False, False, False])
+    code, rows, meta, _ = gated_eval(tmp_path, monkeypatch, env, "INC-02,INC-11,INC-03,INC-04,INC-05")
+    assert code == 0 and meta["status"] == "complete"
+    assert [r["score"] == "env_unhealthy" for r in rows] == [False, True, False, True, True]
+    # INC-04's gate re-runs the restore of INC-03 (the last incident injected), INC-05's does not again
+    assert env.calls[-6:] == ["inject INC-03", "restore INC-03", "reset 42", "restore INC-03", "reset 42", "reset 42"]
+
+
+class GateOnlyEnv:
+    def __init__(self, gate, restore):
+        self.gate, self.restore_answer, self.calls = list(gate), restore, []
+
+    def reset(self, timeout_s):
+        self.calls.append(f"reset {timeout_s:g}")
+        return _next(self.gate)
+
+    def restore(self, scenario, timeout_s):
+        self.calls.append(f"restore {scenario.id}")
+        return _next([self.restore_answer])
+
+
+@pytest.mark.parametrize("gate,restore,previous,healthy,calls", [
+    ([True], True, "INC-02", True, ["reset 42"]),
+    ([False], True, None, False, ["reset 42"]),  # nothing ran before: nothing to restore
+    ([False, True], True, "INC-02", True, ["reset 42", "restore INC-02", "reset 42"]),
+    ([False, False], False, "INC-02", False, ["reset 42", "restore INC-02", "reset 0"]),
+    ([False], OSError("kubectl not found"), "INC-02", False, ["reset 42", "restore INC-02"]),
+])
+def test_health_gate(gate, restore, previous, healthy, calls):
+    from types import SimpleNamespace
+
+    env = GateOnlyEnv(gate, restore)
+    prev = SimpleNamespace(id=previous) if previous else None
+    ok, note = run_eval.health_gate(env, prev, SimpleNamespace(healthy_timeout=42.0), lambda *a: None)
+    assert (ok, env.calls) == (healthy, calls)
+    assert note == "" if healthy or not previous else previous in note
+    if isinstance(restore, Exception):
+        assert "kubectl not found" in note
 
 
 # ------------------------------------------------------------------ report arithmetic

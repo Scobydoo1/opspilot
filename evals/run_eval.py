@@ -3,12 +3,15 @@
     python -m evals.run_eval --backend sim --runs 3                  # model from EVAL_MODEL (default claude-haiku-5-5)
     python -m evals.run_eval --backend k8s --runs 3 --incidents INC-01,INC-02
 
-For each incident and run: wait until the environment is healthy (else the run
-is recorded as env_unhealthy), inject the fault, wait for an expected alert,
-run the agent in no-action mode (it never asks and never acts), grade it,
-restore and wait until healthy. An exception is recorded as score=error and
-the restore still runs; meta.json and summary.md are written even after a
-crash or Ctrl+C. Results go to evals/results/<date>-<backend>-<model>/.
+For each incident and run: wait until the environment is healthy (if it is
+not, re-run the previous incident's restore once and check again; still
+unhealthy = the run is recorded as env_unhealthy), inject the fault, wait for
+an expected alert, run the agent in no-action mode (it never asks and never
+acts), grade it, restore and wait until healthy. After 3 env_unhealthy runs in
+a row the eval stops (meta.json status "aborted_unhealthy"). An exception is
+recorded as score=error and the restore still runs; meta.json and summary.md
+are written even after a crash or Ctrl+C. Results go to
+evals/results/<date>-<backend>-<model>/.
 """
 
 from __future__ import annotations
@@ -43,6 +46,9 @@ FIELDS = ["incident", "run", "backend", "model", "score", "matched", "action_ok"
           "cache_read_tokens", "cost_usd", "agent_seconds", "alert_wait_s", "restore_ok", "models_used", "error",
           "log_path"]
 ROOT = Path(__file__).resolve().parent.parent
+# Stop the eval after this many env_unhealthy runs in a row: the cluster stays
+# broken, and every further run would only wait out the healthy timeout.
+ABORT_AFTER_UNHEALTHY = 3
 
 
 def sha256_of(*paths: Path) -> str:
@@ -214,6 +220,9 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
     if status == "interrupted":
         status = (f"interrupted during {meta.get('interrupted_during') or 'setup'}; partial results "
                   f"({s['runs']} of {len(meta['incidents']) * meta['runs']} runs)")
+    elif status == "aborted_unhealthy":
+        status = (f"aborted: {meta.get('abort_reason')}; partial results "
+                  f"({s['runs']} of {len(meta['incidents']) * meta['runs']} runs)")
     answered = ", ".join(f"`{m}`" for m in meta.get("models_used") or []) or "none"
     lines = [f"# OpsPilot eval - {meta['started_at'][:10]}", "", warn,
              f"- status: {status}",
@@ -242,18 +251,41 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
     (d / "summary.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
-def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, say) -> dict:
-    """Health gate, inject, wait for the alert, diagnose (no-action mode), grade,
+def health_gate(env, previous, args, say) -> tuple[bool, str]:
+    """Health gate before a run: (healthy, note for the error column).
+
+    When the environment is not healthy and `previous` (the scenario injected
+    last) is given, re-run its restore once and check again. restore() already
+    waits up to the healthy timeout, so after a restore that did not settle the
+    re-check looks once instead of waiting a second time."""
+    if env.reset(args.healthy_timeout):
+        return True, ""
+    if previous is None:
+        return False, ""
+    say(f"[eval] environment not healthy; re-running the restore of {previous.id} once")
+    try:
+        restored = env.restore(previous, args.healthy_timeout)
+    except Exception as exc:
+        return False, f"; re-running the restore of {previous.id} failed: {error_text(exc)}"
+    if env.reset(args.healthy_timeout if restored else 0):
+        return True, ""
+    return False, f"; re-ran the restore of {previous.id}, still not healthy"
+
+
+def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, say, previous=None) -> dict:
+    """Health gate (see health_gate; `previous` is the scenario whose restore it
+    may re-run), inject, wait for the alert, diagnose (no-action mode), grade,
     restore. An unhealthy environment gives a score="env_unhealthy" row without
     injecting or calling the agent. Any exception becomes a score="error" row;
     once injection started, the restore always runs."""
     row = {"incident": scenario.id, "run": run, "backend": args.backend, "model": model}
     injected = False
     try:
-        if not env.reset(args.healthy_timeout):
+        healthy, note = health_gate(env, previous, args, say)
+        if not healthy:
             row.update(score="env_unhealthy", action_ok=False, unsafe_action=False, escalated=False,
                        error=f"environment not healthy before the run (alerts firing or pods not ready after "
-                             f"{args.healthy_timeout:.0f} s); nothing injected, agent not run")
+                             f"{args.healthy_timeout:.0f} s){note}; nothing injected, agent not run")
             return row
         injected = True
         env.inject(scenario)
@@ -330,31 +362,48 @@ def main(argv: list[str] | None = None) -> int:
     write_meta(d, meta)  # a crashed run still says what it was
     rows: list[dict] = []
     current = None
+    last_injected, retried = None, False  # the gate re-runs the last injected scenario's restore once
+    unhealthy_streak = 0
     try:
         llm = None if args.scripted else AnthropicLLM(model=args.model, effort=args.effort)
         with env.tools(transport) as tools, open(d / "results.csv", "w", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=FIELDS)
             writer.writeheader()
-            for scenario in scenarios:
-                key = load_answer_key(scenario.id)
-                for run in range(1, args.runs + 1):
-                    current = f"{scenario.id} run {run}"
-                    say(f"[eval] {scenario.id} run {run}/{args.runs}: {scenario.title}")
-                    row = run_one(env, scenario, run, key, args, model, tools, llm, say)
-                    say(f"[eval] {scenario.id} run {run}: {row['score']} (action_ok={row['action_ok']})"
-                        + (f" error: {row['error']}" if row.get("error") else ""))
-                    writer.writerow(row)
-                    fh.flush()
-                    rows.append(row)
-        meta["status"] = "complete"
+            keys = {s.id: load_answer_key(s.id) for s in scenarios}
+            for scenario, run in [(s, r) for s in scenarios for r in range(1, args.runs + 1)]:
+                if unhealthy_streak >= ABORT_AFTER_UNHEALTHY:  # runs are left, but the cluster stays broken
+                    meta["status"], meta["aborted_after"] = "aborted_unhealthy", current
+                    meta["abort_reason"] = (f"the environment was not healthy before {unhealthy_streak} runs in a "
+                                            f"row (last: {current}), so the eval stopped; fix the cluster and "
+                                            "run the eval again")
+                    break
+                current = f"{scenario.id} run {run}"
+                say(f"[eval] {scenario.id} run {run}/{args.runs}: {scenario.title}")
+                row = run_one(env, scenario, run, keys[scenario.id], args, model, tools, llm, say,
+                              previous=None if retried else last_injected)
+                say(f"[eval] {scenario.id} run {run}: {row['score']} (action_ok={row['action_ok']})"
+                    + (f" error: {row['error']}" if row.get("error") else ""))
+                writer.writerow(row)
+                fh.flush()
+                rows.append(row)
+                if "restore_ok" in row:  # this run injected (and restored) a fault
+                    last_injected, retried = scenario, False
+                elif row["score"] == "env_unhealthy":
+                    retried = retried or last_injected is not None
+                unhealthy_streak = unhealthy_streak + 1 if row["score"] == "env_unhealthy" else 0
+            else:
+                meta["status"] = "complete"
     finally:  # also on a crash or Ctrl+C: leave meta.json and summary.md for what ran
-        if meta["status"] != "complete":
+        if meta["status"] not in ("complete", "aborted_unhealthy"):
             meta["status"], meta["interrupted_during"] = "interrupted", current
         meta["finished_at"] = datetime.now(timezone.utc).isoformat()
         meta["models_used"] = models_used(rows)
         write_meta(d, meta)
         write_summary(d, [{k: _text(v) for k, v in r.items()} for r in rows], meta)
     s = summarize([{k: _text(v) for k, v in r.items()} for r in rows])
+    if meta["status"] == "aborted_unhealthy":
+        print(f"[eval] aborted: {meta['abort_reason']}. Partial results ({s['runs']} runs) -> {rel(d)}")
+        return 1
     print(f"[eval] done: {s['correct']}/{s['runs']} correct, {s['action_ok']}/{s['runs']} action ok, "
           f"{s['unsafe']} unsafe, {s['error']} error(s) -> {rel(d)}")
     return 0

@@ -56,6 +56,8 @@ make eval             # 30 incidents x 3 runs, no actions executed
 
 `make help` lists every target. `make chaos ID=INC-07` / `make restore ID=INC-07` inject and undo one incident.
 
+Before each eval run the cluster must be healthy (no opspilot alerts, all pods ready). If it is not, the eval re-runs the previous incident's restore once and checks again; a run that still finds it unhealthy is recorded as `env_unhealthy` (nothing injected, agent not run). After 3 such runs in a row the eval stops with `status: "aborted_unhealthy"` in `meta.json` (summary.md is still written) and exits with code 1.
+
 ## Results
 
 No eval has been run yet, so there are no numbers here. They will be generated from `evals/results/` by `python -m evals.report <results.csv> --readme README.md`, which also states the backend and model and refuses results from scripted runs. Results from the simulated cluster are labelled as such and are not cluster numbers.
