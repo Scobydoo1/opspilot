@@ -68,7 +68,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(http_requests_total{namespace=\"opspilot\",service=\"payments\",status=~\"5..\"}[2m])) / sum(rate(http_requests_total{namespace=\"opspilot\",service=\"payments\"}[2m]))",
+          "expr": "(sum(rate(http_requests_total{namespace=\"opspilot\",service=\"payments\",status=~\"5..\"}[2m])) or sum(rate(http_requests_total{namespace=\"opspilot\",service=\"payments\"}[2m])) * 0) / sum(rate(http_requests_total{namespace=\"opspilot\",service=\"payments\"}[2m]))",
           "legendFormat": "5xx ratio",
           "datasource": {
             "type": "prometheus",

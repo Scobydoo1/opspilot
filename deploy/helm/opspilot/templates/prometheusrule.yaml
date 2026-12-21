@@ -12,8 +12,10 @@ spec:
       rules:
         # The expr of HighErrorRate and HighLatencyP95 must end with "> <number>":
         # chaos set_alert_threshold rewrites that trailing number.
+        # "or <total> * 0" makes the 5xx rate 0 instead of empty for a service that
+        # has sent no 5xx yet, so the ratio exists (0) and a threshold below 0 fires.
         - alert: HighErrorRate
-          expr: 'sum by (service) (rate(http_requests_total{namespace="opspilot",status=~"5.."}[2m])) / sum by (service) (rate(http_requests_total{namespace="opspilot"}[2m])) > {{ .Values.alerts.errorRateThreshold }}'
+          expr: '(sum by (service) (rate(http_requests_total{namespace="opspilot",status=~"5.."}[2m])) or sum by (service) (rate(http_requests_total{namespace="opspilot"}[2m])) * 0) / sum by (service) (rate(http_requests_total{namespace="opspilot"}[2m])) > {{ .Values.alerts.errorRateThreshold }}'
           for: 2m
           labels:
             severity: critical

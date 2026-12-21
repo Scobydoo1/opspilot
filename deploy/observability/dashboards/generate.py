@@ -37,8 +37,10 @@ def dashboard(svc):
     pod = f'namespace="opspilot",pod=~"{svc}-.*"'
     panels = [
         ts_panel(1, "Request rate", f"sum by (path) (rate(http_requests_total{{{sel}}}[2m]))", "reqps", 0, 0, "{{path}}"),
+        # "or ... * 0": 0 instead of "No data" while the service has sent no 5xx
         ts_panel(2, "5xx ratio",
-                 f'sum(rate(http_requests_total{{{sel},status=~"5.."}}[2m])) / sum(rate(http_requests_total{{{sel}}}[2m]))',
+                 f'(sum(rate(http_requests_total{{{sel},status=~"5.."}}[2m])) or sum(rate(http_requests_total{{{sel}}}[2m])) * 0)'
+                 f' / sum(rate(http_requests_total{{{sel}}}[2m]))',
                  "percentunit", 12, 0, "5xx ratio"),
         ts_panel(3, "p95 latency",
                  f"histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{{{sel}}}[5m])))",

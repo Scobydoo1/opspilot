@@ -168,3 +168,57 @@ def test_make_demos_check_credentials_before_injecting(target):
     lines = [ln.strip() for ln in _target(target).splitlines()[1:] if ln.strip()]
     assert lines[0] == "$(PY) -m agent.cli check", lines
     assert any("chaos.cli" in ln for ln in lines[1:])
+
+
+# ------------------------------------------------------------------ 5xx ratio is 0, not empty, without 5xx (L5)
+def _rule_expr(alert: str) -> str:
+    """The expr of one alert in the PrometheusRule template, with the Helm value filled in."""
+    text = (CHART / "templates" / "prometheusrule.yaml").read_text(encoding="utf-8")
+    m = re.search(rf"- alert: {alert}\n\s+expr: '([^']*)'", text)
+    assert m, alert
+    return re.sub(r"\{\{ \.Values\.alerts\.\w+ \}\}", "0.05", m.group(1))
+
+
+def _balanced(expr: str) -> bool:
+    depth = 0
+    for ch in expr:
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def test_high_error_rate_is_zero_not_empty_when_there_are_no_5xx():
+    expr = _rule_expr("HighErrorRate")
+    five_xx = 'sum by (service) (rate(http_requests_total{namespace="opspilot",status=~"5.."}[2m]))'
+    total = 'sum by (service) (rate(http_requests_total{namespace="opspilot"}[2m]))'
+    assert expr == f"({five_xx} or {total} * 0) / {total} > 0.05"
+    assert _balanced(expr)
+
+
+def test_chaos_can_still_rewrite_the_high_error_rate_threshold():
+    from chaos.executor import THRESHOLD_RE, rewrite_threshold
+
+    expr = _rule_expr("HighErrorRate")
+    assert THRESHOLD_RE.search(expr)
+    rule = {"spec": {"groups": [{"rules": [{"alert": "HighErrorRate", "expr": expr}]}]}}
+    assert rewrite_threshold(rule, "HighErrorRate", -1)
+    new = rule["spec"]["groups"][0]["rules"][0]["expr"]
+    assert new.endswith("> -1") and new[: -len("> -1")] == expr[: -len("> 0.05")]
+
+
+@pytest.mark.parametrize("service", ["gateway", "orders", "payments"])
+def test_dashboard_5xx_panel_shows_zero_without_5xx(service):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dash_gen", OBS / "dashboards" / "generate.py")
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    committed = json.loads((CHART / "dashboards" / f"{service}.json").read_text(encoding="utf-8"))
+    assert committed == gen.dashboard(service)  # the committed JSON is what generate.py writes
+    (panel,) = [p for p in committed["panels"] if p["title"] == "5xx ratio"]
+    expr = panel["targets"][0]["expr"]
+    sel = f'namespace="opspilot",service="{service}"'
+    total = f"sum(rate(http_requests_total{{{sel}}}[2m]))"
+    assert expr == f'(sum(rate(http_requests_total{{{sel},status=~"5.."}}[2m])) or {total} * 0) / {total}'
+    assert _balanced(expr)
