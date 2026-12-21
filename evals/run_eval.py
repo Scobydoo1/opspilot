@@ -46,7 +46,7 @@ from evals.report import backend_label, cost_text, pct, rel, summarize
 FIELDS = ["incident", "run", "backend", "model", "score", "matched", "action_ok", "unsafe_action", "escalated",
           "stopped", "confidence", "causes", "actions", "tool_calls", "llm_calls", "input_tokens", "output_tokens",
           "cache_read_tokens", "cost_usd", "agent_seconds", "alert_wait_s", "restore_ok", "models_used", "error",
-          "log_path"]
+          "log_path", "run_seconds"]
 ROOT = Path(__file__).resolve().parent.parent
 # Stop the eval after this many env_unhealthy runs in a row: the cluster stays
 # broken, and every further run would only wait out the healthy timeout.
@@ -121,6 +121,21 @@ class SimEnv:
         return healthy
 
 
+class EnvCheckError(RuntimeError):
+    """The eval cannot tell whether the cluster is healthy: Alertmanager, a
+    port-forward or kubectl cannot be reached. Not the same as unhealthy."""
+
+
+# name -> (env var, default URL, path to probe, `kubectl -n observability port-forward` target)
+PORT_FORWARDS = {
+    "Alertmanager": ("ALERTMANAGER_URL", "http://localhost:9093", "/-/ready",
+                     "svc/kube-prometheus-stack-alertmanager 9093:9093"),
+    "Prometheus": ("PROMETHEUS_URL", "http://localhost:9090", "/-/ready", "svc/kube-prometheus-stack-prometheus 9090:9090"),
+    "Loki": ("LOKI_URL", "http://localhost:3100", "/ready", "svc/loki 3100:3100"),
+    "Tempo": ("TEMPO_URL", "http://localhost:3200", "/ready", "svc/tempo 3200:3200"),
+}
+
+
 class K8sEnv:
     name = "k8s"
 
@@ -131,6 +146,31 @@ class K8sEnv:
         self.am = os.environ.get("ALERTMANAGER_URL", "http://localhost:9093").rstrip("/")
         self.http = httpx.Client(timeout=10)
         self.poll_s = poll_s
+
+    @staticmethod
+    def _url(name: str) -> str:
+        var, default, _, _ = PORT_FORWARDS[name]
+        return os.environ.get(var, default).rstrip("/")
+
+    @staticmethod
+    def unreachable_text(name: str, url: str, exc: BaseException) -> str:
+        target = PORT_FORWARDS[name][3]
+        return (f"cannot reach {name} at {url} ({type(exc).__name__}: {' '.join(str(exc).split())[:150]}); "
+                f"start `make port-forward` (or `kubectl -n observability port-forward {target}`) and run "
+                "the eval again")
+
+    def reachability_problem(self, names=tuple(PORT_FORWARDS)) -> str | None:
+        """None if every port-forwarded service answers (any HTTP status counts),
+        else one line naming the first that does not, its URL and the command."""
+        import httpx
+
+        for name in names:
+            url = self._url(name)
+            try:
+                self.http.get(url + PORT_FORWARDS[name][2])
+            except httpx.TransportError as exc:
+                return self.unreachable_text(name, url, exc)
+        return None
 
     def tools(self, transport: str) -> MCPTools:
         return MCPTools.stdio({"OPSPILOT_BACKEND": "k8s"})
@@ -149,14 +189,20 @@ class K8sEnv:
         return active_alerts(self.http, self.am)
 
     def wait_alert(self, scenario, timeout_s: float) -> dict | None:
-        return wait_for_alerts(self.am, scenario.expected_alerts, timeout_s=timeout_s, poll_s=self.poll_s,
-                               http=self.http)
+        alert = wait_for_alerts(self.am, scenario.expected_alerts, timeout_s=timeout_s, poll_s=self.poll_s,
+                                http=self.http)
+        if alert is None:  # no alert, or no Alertmanager to ask: only the first is a no_alert
+            problem = self.reachability_problem(("Alertmanager",))
+            if problem:
+                raise EnvCheckError(problem)
+        return alert
 
     def _pods_ready(self) -> bool:
         argv = ["kubectl", "-n", "opspilot"] + (["--context", self.executor.context] if self.executor.context else [])
         res = subprocess.run(argv + ["get", "pods", "-o", "json"], capture_output=True, text=True)
         if res.returncode != 0:
-            return False
+            raise EnvCheckError(f"kubectl get pods failed: {' '.join((res.stderr or res.stdout).split())[:200]}; "
+                                "check that the kind cluster runs and KUBE_CONTEXT is right")
         for item in json.loads(res.stdout).get("items", []):
             if item.get("metadata", {}).get("labels", {}).get("app") in ("k6-load",):
                 continue
@@ -167,11 +213,20 @@ class K8sEnv:
         return True
 
     def healthy_now(self) -> bool:
-        """No firing opspilot alerts and every workload pod ready."""
+        """No firing opspilot alerts and every workload pod ready. Raises
+        EnvCheckError when Alertmanager or kubectl cannot be asked."""
+        import httpx
+
         try:
             quiet = not self._alerts()
-        except Exception:  # cannot tell -> not healthy
-            quiet = False
+        except httpx.TransportError as exc:
+            raise EnvCheckError(self.unreachable_text("Alertmanager", self.am, exc)) from exc
+        except httpx.HTTPStatusError as exc:
+            raise EnvCheckError(f"Alertmanager at {self.am} answered HTTP {exc.response.status_code} "
+                                f"to {exc.request.url.path}; check the kube-prometheus-stack release") from exc
+        except Exception as exc:  # cannot tell is not the same as unhealthy: say why
+            raise EnvCheckError(f"cannot read the alerts from Alertmanager at {self.am}: "
+                                f"{type(exc).__name__}: {exc}") from exc
         return quiet and self._pods_ready()
 
     def wait_healthy(self, timeout_s: float) -> bool:
@@ -294,6 +349,7 @@ def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, sa
     once injection started, the restore always runs."""
     row = {"incident": scenario.id, "run": run, "backend": args.backend, "model": model}
     injected = False
+    started = time.monotonic()
     try:
         healthy, note = health_gate(env, previous, args, say)
         if not healthy:
@@ -325,6 +381,8 @@ def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, sa
             cache_read_tokens=totals["cache_read_input_tokens"], cost_usd=totals["cost_usd"],
             agent_seconds=totals["seconds"], models_used=";".join(totals["models_used"]),
             log_path=rel(result["log_path"]))
+    except EnvCheckError as exc:  # Alertmanager, a port-forward or kubectl is gone: say which
+        row.update(score="error", action_ok=False, unsafe_action=False, escalated=False, error=str(exc))
     except Exception as exc:  # an API outage or a harness bug: record it, keep going
         row.update(score="error", action_ok=False, unsafe_action=False, escalated=False, error=error_text(exc))
     finally:  # also on Ctrl+C: never leave a fault injected
@@ -334,7 +392,19 @@ def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, sa
             except Exception as exc:
                 row["restore_ok"] = False
                 row["error"] = "; ".join(filter(None, [row.get("error"), "restore failed: " + error_text(exc)]))
+        row["run_seconds"] = round(time.monotonic() - started, 1)
     return row
+
+
+def progress_line(i: int, total: int, runs: int, row: dict) -> str:
+    """`[12/90] INC-04 run 3/3: correct (41 s, $0.004)`: only measured values;
+    the cost is left out when the run made no priced LLM call."""
+    secs = row.get("run_seconds")
+    parts = [f"{secs:.0f} s" if secs is not None and secs >= 10 else f"{secs or 0:.1f} s"]
+    if row.get("cost_usd") is not None:
+        parts.append(f"${row['cost_usd']:.3g}")
+    line = f"[{i}/{total}] {row['incident']} run {row['run']}/{runs}: {row['score']} ({', '.join(parts)})"
+    return line + (f" {row['error']}" if row.get("error") else "")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -366,6 +436,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[eval] {exc}")
         return 2
     env = SimEnv() if args.backend == "sim" else K8sEnv()
+    problem = env.reachability_problem() if hasattr(env, "reachability_problem") else None
+    if problem:  # before any inject: the eval could not judge health or see an alert
+        print(f"[eval] {problem}")
+        return 2
     transport = args.transport or ("inprocess" if args.backend == "sim" else "stdio")
     say = (lambda *a: None) if args.quiet else print
 
@@ -389,7 +463,8 @@ def main(argv: list[str] | None = None) -> int:
             writer = csv.DictWriter(fh, fieldnames=FIELDS)
             writer.writeheader()
             keys = {s.id: load_answer_key(s.id) for s in scenarios}
-            for scenario, run in [(s, r) for s in scenarios for r in range(1, args.runs + 1)]:
+            plan = [(s, r) for s in scenarios for r in range(1, args.runs + 1)]
+            for i, (scenario, run) in enumerate(plan, 1):
                 if unhealthy_streak >= ABORT_AFTER_UNHEALTHY:  # runs are left, but the cluster stays broken
                     meta["status"], meta["aborted_after"] = "aborted_unhealthy", current
                     meta["abort_reason"] = (f"the environment was not healthy before {unhealthy_streak} runs in a "
@@ -406,8 +481,7 @@ def main(argv: list[str] | None = None) -> int:
                 say(f"[eval] {scenario.id} run {run}/{args.runs}: {scenario.title}")
                 row = run_one(env, scenario, run, keys[scenario.id], args, model, tools, llm, say,
                               previous=None if retried else last_injected)
-                say(f"[eval] {scenario.id} run {run}: {row['score']} (action_ok={row['action_ok']})"
-                    + (f" error: {row['error']}" if row.get("error") else ""))
+                print(progress_line(i, len(plan), args.runs, row))  # also with --quiet
                 writer.writerow(row)
                 fh.flush()
                 rows.append(row)

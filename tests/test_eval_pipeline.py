@@ -220,13 +220,21 @@ def test_k8s_reset_waits_until_quiet_and_ready(monkeypatch):
 @pytest.mark.parametrize("alerts,ready", [
     (lambda: [{"labels": {"alertname": "OOMKilled"}}], True),  # still firing
     (lambda: [], False),                                       # quiet, but pods not ready
-    (lambda: (_ for _ in ()).throw(OSError("alertmanager down")), True),  # cannot tell -> unhealthy
 ])
 def test_k8s_reset_reports_unhealthy(monkeypatch, alerts, ready):
     env = run_eval.K8sEnv(poll_s=0)
     monkeypatch.setattr(env, "_alerts", alerts)
     monkeypatch.setattr(env, "_pods_ready", lambda: ready)
     assert env.reset(timeout_s=0) is False
+
+
+def test_k8s_reset_says_why_it_cannot_tell(monkeypatch):
+    """Cannot ask Alertmanager is not "unhealthy" (it was before 2026-12-21): it raises with the reason."""
+    env = run_eval.K8sEnv(poll_s=0)
+    monkeypatch.setattr(env, "_alerts", lambda: (_ for _ in ()).throw(OSError("alertmanager down")))
+    monkeypatch.setattr(env, "_pods_ready", lambda: True)
+    with pytest.raises(run_eval.EnvCheckError, match="alertmanager down"):
+        env.reset(timeout_s=0)
 
 
 def _next(answers: list):
@@ -566,3 +574,106 @@ def test_no_error_abort_when_the_errors_are_the_last_runs(sim_store, approval_ke
     assert run_eval.main(argv) == 0
     rows, meta, _ = read_result(out)
     assert meta["status"] == "complete" and [r["score"] for r in rows].count("error") == 3
+
+
+# ------------------------------------------------------------------ reachability and progress (U5, U4)
+import re  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+import httpx  # noqa: E402
+
+
+REAL_K8S_ENV = run_eval.K8sEnv
+
+
+def _k8s_env(monkeypatch, handler, kubectl_rc=0, kubectl_err=""):
+    """A K8sEnv whose HTTP and kubectl are fakes (no cluster, no network)."""
+    def fake_run(argv, capture_output=True, text=True, **kw):
+        import subprocess
+        return subprocess.CompletedProcess(argv, kubectl_rc, json.dumps({"items": []}), kubectl_err)
+
+    monkeypatch.setattr(run_eval.subprocess, "run", fake_run)
+    env = REAL_K8S_ENV(poll_s=0)
+    env.http = httpx.Client(transport=httpx.MockTransport(handler))
+    return env
+
+
+def _refused(request):
+    raise httpx.ConnectError("[WinError 10061] connection refused", request=request)
+
+
+def _am_only_down(request):
+    if request.url.port == 9093:
+        _refused(request)
+    return httpx.Response(200, json=[] if request.url.path.startswith("/api/v2") else {})
+
+
+def test_unreachable_alertmanager_is_named_not_called_unhealthy(monkeypatch):
+    env = _k8s_env(monkeypatch, _refused)
+    with pytest.raises(run_eval.EnvCheckError) as info:
+        env.healthy_now()
+    msg = str(info.value)
+    assert "Alertmanager" in msg and "http://localhost:9093" in msg and "make port-forward" in msg
+    assert "port-forward svc/kube-prometheus-stack-alertmanager 9093:9093" in msg
+
+
+def test_run_one_records_the_reachability_problem_as_an_error(monkeypatch, tmp_path):
+    env = _k8s_env(monkeypatch, _refused)
+    monkeypatch.setattr(env, "inject", lambda s: pytest.fail("must not inject"))
+    args = SimpleNamespace(backend="k8s", healthy_timeout=600, alert_timeout=480, scripted=None, log_dir=tmp_path)
+    row = run_eval.run_one(env, run_eval.load_scenario("INC-02"), 1, {}, args, "m", None, None, lambda *a: None)
+    assert row["score"] == "error" and "env_unhealthy" not in json.dumps(row)
+    assert "cannot reach Alertmanager at http://localhost:9093" in row["error"] and "restore_ok" not in row
+
+
+def test_kubectl_failure_is_named(monkeypatch):
+    env = _k8s_env(monkeypatch, lambda r: httpx.Response(200, json=[]), kubectl_rc=1,
+                   kubectl_err="The connection to the server 127.0.0.1:6443 was refused")
+    with pytest.raises(run_eval.EnvCheckError) as info:
+        env.healthy_now()
+    assert "kubectl get pods failed" in str(info.value) and "6443 was refused" in str(info.value)
+
+
+def test_alert_wait_that_loses_alertmanager_says_so(monkeypatch):
+    env = _k8s_env(monkeypatch, _refused)
+    monkeypatch.setattr(run_eval, "wait_for_alerts", lambda *a, **k: None)
+    with pytest.raises(run_eval.EnvCheckError) as info:
+        env.wait_alert(run_eval.load_scenario("INC-02"), 1)
+    assert "http://localhost:9093" in str(info.value)
+
+
+def test_reachability_check_names_every_port_forward(monkeypatch):
+    def only_tempo_down(request):
+        if request.url.port == 3200:
+            _refused(request)
+        return httpx.Response(200, text="ready")
+
+    env = _k8s_env(monkeypatch, only_tempo_down)
+    problem = env.reachability_problem()
+    assert "Tempo" in problem and "http://localhost:3200" in problem and "svc/tempo 3200:3200" in problem
+    env.http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503, text="not ready")))
+    assert env.reachability_problem() is None  # an answer, even 503, means the port-forward works
+
+
+def test_k8s_eval_stops_before_injecting_when_alertmanager_is_unreachable(monkeypatch, tmp_path, approval_key,
+                                                                         capsys):
+    monkeypatch.setattr(run_eval, "K8sEnv", lambda: _k8s_env(monkeypatch, _am_only_down))
+    out = tmp_path / "results"
+    code = run_eval.main(["--backend", "k8s", "--runs", "1", "--incidents", "INC-02", "--scripted", str(SCRIPT),
+                          "--out-dir", str(out), "--log-dir", str(tmp_path / "logs")])
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert code == 2 and not out.exists()
+    assert len(printed) == 1 and "Alertmanager" in printed[0] and "make port-forward" in printed[0]
+
+
+def test_one_progress_line_per_run_with_measured_values(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    out, argv, _ = flaky_eval(tmp_path, monkeypatch, "INC-02,INC-11")
+    assert run_eval.main(argv) == 0  # --quiet: the agent's own output is hidden, progress is not
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if re.match(r"\[\d+/\d+\] ", ln)]
+    rows, _, _ = read_result(out)
+    assert len(lines) == 2
+    first = re.fullmatch(r"\[1/2\] INC-02 run 1/1: correct \((\d+(?:\.\d)?) s, \$([0-9.e-]+)\)", lines[0])
+    assert first, lines[0]
+    assert float(first.group(2)) == pytest.approx(float(rows[0]["cost_usd"]), rel=0.01)
+    assert float(first.group(1)) == pytest.approx(float(rows[0]["run_seconds"]), abs=0.1)
+    assert re.fullmatch(r"\[2/2\] INC-11 run 1/1: error \(\d+(?:\.\d)? s\) .*", lines[1]), lines[1]  # no cost: not shown
