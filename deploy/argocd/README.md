@@ -3,6 +3,11 @@
 Argo CD deploys `deploy/helm/opspilot` with `values-gitops.yaml`. CI builds the
 images, pushes them to GHCR and commits the new tag into that file.
 
+Argo CD is optional and you install it yourself, into its own `argocd`
+namespace (Terraform only does it with `enable_argocd = true`; the default is
+`false`). Nothing in OpsPilot (agent, MCP server, chaos, eval, Makefile) reads
+or changes that namespace: they work only in `opspilot` and `observability`.
+
 ## Install Argo CD (pinned: v2.13.2)
 
 ```bash
