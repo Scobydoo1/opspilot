@@ -1,13 +1,18 @@
 """Print CV / interview sentences from an eval results.csv, each with its source.
 
     python -m evals.cv_line evals/results/<dir>/results.csv
+
+Refuses scripted and human runs and any run that is not complete and clean
+(interrupted, aborted, fewer rows than planned, or a dirty git tree); there is
+no override.
 """
 
 from __future__ import annotations
 
 import sys
 
-from evals.report import cost_text, read_meta, read_rows, rel, summarize
+from evals.report import (IncompleteResult, NotAModelResult, check_model_result, cost_text, read_meta, read_rows, rel,
+                          summarize)
 
 TOKEN_SRC = "[source: tests/test_actions.py, tests/test_tokens.py, tests/test_agent_loop.py]"
 
@@ -18,6 +23,11 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: python -m evals.cv_line evals/results/<dir>/results.csv", file=sys.stderr)
         return 2
     csv_path = argv[0]
+    try:
+        check_model_result(csv_path)
+    except (NotAModelResult, IncompleteResult) as exc:
+        print(f"refusing to print CV lines: {exc}", file=sys.stderr)
+        return 2
     rows, meta = read_rows(csv_path), read_meta(csv_path)
     s = summarize(rows)
     backend = meta.get("backend", rows[0]["backend"] if rows else "?")

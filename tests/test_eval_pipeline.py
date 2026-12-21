@@ -44,17 +44,35 @@ def test_eval_never_acts(sim_store, approval_key, tmp_path):
 README_TEXT = "# x\n\n<!-- EVAL:START -->\nold\n<!-- EVAL:END -->\n\nrest\n"
 
 
+def as_model_run(d: Path, model: str = "claude-haiku-5-5", **meta_changes) -> Path:
+    """Relabel a scripted result dir as a complete, clean model run (the tests cannot call a model), then apply
+    meta_changes. Returns the results.csv path."""
+    csv_path = d / "results.csv"
+    rows = report.read_rows(csv_path)
+    for r in rows:
+        r["model"] = model
+    with open(csv_path, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    meta.update({"model": model, "git_dirty": False, "status": "complete", **meta_changes})
+    (d / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return csv_path
+
+
 def test_report_table_and_readme(sim_store, approval_key, tmp_path):
     d = run(tmp_path)
     table = report.render_table(d / "results.csv")
     assert "backend: sim" in table and "scripted" in table and "| INC-02 |" in table
-    csv_path = write_csv(tmp_path / "results.csv", SMALL, model="claude-haiku-5-5")  # a model run
+    csv_path = as_model_run(d)  # a complete, clean model run
     readme = tmp_path / "README.md"
     readme.write_text(README_TEXT, encoding="utf-8")
     report.update_readme(csv_path, readme)
     text = readme.read_text(encoding="utf-8")
     assert "old" not in text and "backend: sim" in text and text.endswith("rest\n")
     assert str(Path("results.csv")) in text or "results.csv" in text
+    assert "status: complete" in text and "2 of 2 planned runs" in text and "dirty" not in text
 
 
 def test_readme_update_refuses_scripted_runs(sim_store, approval_key, tmp_path, capsys):
@@ -73,10 +91,13 @@ def test_readme_update_refuses_scripted_runs(sim_store, approval_key, tmp_path, 
     (other / "meta.json").write_text(json.dumps({"backend": "sim", "model": "scripted"}), encoding="utf-8")
     with pytest.raises(report.NotAModelResult):
         report.update_readme(other / "results.csv", readme)
+    with pytest.raises(report.NotAModelResult):  # --allow-partial never lets a scripted run through
+        report.update_readme(other / "results.csv", readme, allow_partial=True)
 
 
 def test_cv_line_cites_sources(sim_store, approval_key, tmp_path, capsys):
     d = run(tmp_path)
+    as_model_run(d)
     assert cv_line.main([str(d / "results.csv")]) == 0
     out = capsys.readouterr().out
     assert "simulated" in out.lower() and "results.csv" in out and "1/2" in out
@@ -393,6 +414,7 @@ def test_cost_is_na_only_when_no_run_has_a_cost(tmp_path):
 
 def test_cv_line_cites_tests_for_the_approval_token_claim(sim_store, approval_key, tmp_path, capsys):
     d = run(tmp_path)
+    as_model_run(d)
     assert cv_line.main([str(d / "results.csv")]) == 0
     lines = capsys.readouterr().out.splitlines()
     (token_line,) = [ln for ln in lines if "approval token" in ln]
@@ -401,3 +423,83 @@ def test_cv_line_cites_tests_for_the_approval_token_claim(sim_store, approval_ke
     for ln in lines:
         if "acceptable fix" in ln or "root cause" in ln:
             assert "results.csv" in ln
+
+
+# ------------------------------------------------------------------ partial, aborted and dirty runs (L2)
+PARTIAL_CASES = {
+    # check_partial.py: interrupted, dirty, 1 of 90 rows
+    "interrupted": ({"status": "interrupted", "interrupted_during": "INC-02 run 1", "git_dirty": True, "runs": 3,
+                     "incidents": [f"INC-{i:02d}" for i in range(1, 31)]}, 1,
+                    ["'interrupted'", "uncommitted changes", "1 of 90 planned runs"]),
+    "aborted": ({"status": "aborted_unhealthy", "abort_reason": "the environment was not healthy"}, 2,
+                ["'aborted_unhealthy'", "not healthy"]),
+    "aborted_errors": ({"status": "aborted_errors"}, 2, ["'aborted_errors'"]),
+    "dirty": ({"git_dirty": True}, 2, ["uncommitted changes"]),
+    "short": ({"runs": 3}, 2, ["2 of 6 planned runs"]),
+}
+
+
+def partial_run(tmp_path, case):
+    changes, keep, _ = PARTIAL_CASES[case]
+    d = run(tmp_path)
+    csv_path = as_model_run(d, **changes)
+    rows = report.read_rows(csv_path)[:keep]
+    with open(csv_path, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    return csv_path
+
+
+@pytest.mark.parametrize("case", sorted(PARTIAL_CASES))
+def test_readme_refuses_partial_aborted_and_dirty_runs(sim_store, approval_key, tmp_path, capsys, case):
+    csv_path = partial_run(tmp_path, case)
+    readme = tmp_path / "README.md"
+    readme.write_text(README_TEXT, encoding="utf-8")
+    with pytest.raises(report.IncompleteResult):
+        report.update_readme(csv_path, readme)
+    assert report.main([str(csv_path), "--readme", str(readme)]) == 2
+    err = capsys.readouterr().err
+    assert "refusing" in err and "--allow-partial" in err
+    for why in PARTIAL_CASES[case][2]:
+        assert why in err, (why, err)
+    assert readme.read_text(encoding="utf-8") == README_TEXT
+
+
+def test_allow_partial_labels_the_table(sim_store, approval_key, tmp_path):
+    csv_path = partial_run(tmp_path, "interrupted")
+    readme = tmp_path / "README.md"
+    readme.write_text(README_TEXT, encoding="utf-8")
+    assert report.main([str(csv_path), "--readme", str(readme), "--allow-partial"]) == 0
+    text = readme.read_text(encoding="utf-8")
+    assert "status: interrupted" in text and "1 of 90 planned runs" in text
+    assert "git tree dirty (uncommitted changes)" in text
+
+
+def test_readme_refuses_a_result_without_meta(tmp_path):
+    csv_path = write_csv(tmp_path / "results.csv", SMALL)
+    readme = tmp_path / "README.md"
+    readme.write_text(README_TEXT, encoding="utf-8")
+    with pytest.raises(report.IncompleteResult, match="meta.json"):
+        report.update_readme(csv_path, readme)
+
+
+@pytest.mark.parametrize("case", sorted(PARTIAL_CASES))
+def test_cv_line_refuses_partial_aborted_and_dirty_runs(sim_store, approval_key, tmp_path, capsys, case):
+    csv_path = partial_run(tmp_path, case)
+    capsys.readouterr()  # drop the eval's own output
+    assert cv_line.main([str(csv_path)]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and "refusing" in err
+    for why in PARTIAL_CASES[case][2]:
+        assert why in err, (why, err)
+
+
+@pytest.mark.parametrize("model", ["scripted", "human"])
+def test_cv_line_refuses_scripted_and_human_runs(sim_store, approval_key, tmp_path, capsys, model):
+    d = run(tmp_path)
+    csv_path = as_model_run(d, model=model)
+    capsys.readouterr()
+    assert cv_line.main([str(csv_path)]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and model in err

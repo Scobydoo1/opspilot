@@ -233,7 +233,8 @@ FastMCP over stdio, `python -m mcp_server.server`. Backend from
   row per run), `summary.md`, `meta.json` (git sha, backend, model, runs,
   timestamps). `evals/report.py` writes the README table between
   `<!-- EVAL:START -->` and `<!-- EVAL:END -->` from a CSV and labels the
-  backend; `evals/cv_line.py` prints the CV sentences with the source file of
+  backend, status and run count (it refuses scripted, human, partial,
+  aborted and dirty-tree runs unless `--allow-partial`); `evals/cv_line.py` prints the CV sentences with the source file of
   every number. `evals/manual_baseline.py` records hand-diagnosis times.
 - `loadtest/orders.js` (k6 constant arrival rate, `RATE` rps) writes a summary
   JSON that `evals/report.py` reads for p95.

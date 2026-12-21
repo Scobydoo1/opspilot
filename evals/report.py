@@ -1,6 +1,12 @@
 """Summaries and the README results table, always from a results.csv.
 
     python -m evals.report evals/results/<dir>/results.csv [--readme README.md] [--k6-summary file.json]
+                                                           [--allow-partial]
+
+--readme refuses results that are not from a model (scripted or human runs)
+and runs that are not complete and clean: meta.json status other than
+"complete", git_dirty, or fewer rows than incidents x runs. --allow-partial
+publishes those anyway, with the status, run count and dirty flag in the table.
 """
 
 from __future__ import annotations
@@ -18,7 +24,14 @@ START, END = "<!-- EVAL:START -->", "<!-- EVAL:END -->"
 
 
 class NotAModelResult(ValueError):
-    """The results come from the scripted LLM (a pipeline test), not from a model."""
+    """The results come from the scripted LLM (a pipeline test) or a human, not from a model."""
+
+
+class IncompleteResult(ValueError):
+    """The run is partial (interrupted, aborted, fewer rows than planned) or ran from a dirty git tree."""
+
+
+NOT_MODELS = {"scripted": "a scripted run (canned replies, a pipeline test)", "human": "a human baseline"}
 
 
 def rel(path: str | Path) -> str:
@@ -100,6 +113,41 @@ def cost_text(s: dict, digits: int = 2) -> str:
     return text
 
 
+def planned_runs(meta: dict) -> int | None:
+    try:
+        return len(meta["incidents"]) * int(meta["runs"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def completeness_problems(rows: list[dict], meta: dict) -> list[str]:
+    """Why a run is not a complete, clean result (empty list = it is)."""
+    if not meta:
+        return ["there is no meta.json next to it, so its status, git state and planned runs cannot be checked"]
+    problems = []
+    status = meta.get("status")
+    if status != "complete":
+        why = meta.get("abort_reason") or (f"during {meta['interrupted_during']}" if meta.get("interrupted_during")
+                                           else "")
+        problems.append(f"its status is {status!r}, not 'complete'" + (f" ({why})" if why else ""))
+    if meta.get("git_dirty") is not False:
+        problems.append("it ran from a git tree with uncommitted changes (git_dirty)" if meta.get("git_dirty")
+                        else "meta.json does not say whether the git tree was clean")
+    planned = planned_runs(meta)
+    if planned is None or len(rows) < planned:
+        problems.append(f"it has {len(rows)} of {planned if planned is not None else '?'} planned runs")
+    return problems
+
+
+def status_text(rows: list[dict], meta: dict) -> str:
+    planned = planned_runs(meta)
+    text = (f"status: {meta.get('status', 'unknown (no meta.json)')} · "
+            f"{len(rows)} of {planned if planned is not None else '?'} planned runs")
+    if meta.get("git_dirty"):
+        text += " · **git tree dirty (uncommitted changes)**"
+    return text
+
+
 def render_table(csv_path: str | Path) -> str:
     rows = read_rows(csv_path)
     meta = read_meta(csv_path)
@@ -109,6 +157,8 @@ def render_table(csv_path: str | Path) -> str:
     lines = [
         f"**backend: {backend_label(backend)}** · model: `{model}` · runs per incident: {meta.get('runs', '?')} · "
         f"date: {meta.get('started_at', '?')[:10]} · git: `{str(meta.get('git_sha', '?'))[:8]}`",
+        "",
+        status_text(rows, meta),
         "",
         f"Source: `{rel(csv_path)}` (written by `evals/run_eval.py`; table by `evals/report.py`).",
         "",
@@ -154,19 +204,28 @@ def render_k6(summary_path: str | Path) -> str:
             f"failed {100 * failed.get('rate', 0):.2f}% (source: `{rel(summary_path)}`).")
 
 
-def check_model_result(csv_path: str | Path) -> None:
-    """Refuse results that are not from a model: no rows, a scripted run per
-    meta.json, or every row's model is "scripted"."""
+def check_model_result(csv_path: str | Path, allow_partial: bool = False) -> None:
+    """Refuse results that are not from a model (no rows; a scripted or human run
+    per meta.json or every row) and, unless allow_partial, runs that are not
+    complete and clean (see completeness_problems)."""
     rows, meta = read_rows(csv_path), read_meta(csv_path)
     if not rows:
         raise NotAModelResult(f"{rel(csv_path)} has no rows")
-    if meta.get("model") == "scripted" or all(r.get("model") == "scripted" for r in rows):
-        raise NotAModelResult(f"{rel(csv_path)} comes from a scripted run (canned replies, a pipeline test), "
-                              "not from a model; the README only shows model results")
+    for name, what in NOT_MODELS.items():
+        if meta.get("model") == name or all(r.get("model") == name for r in rows):
+            raise NotAModelResult(f"{rel(csv_path)} comes from {what} (model {name!r}), not from a model; "
+                                  "only model results are published")
+    if not allow_partial:
+        problems = completeness_problems(rows, meta)
+        if problems:
+            raise IncompleteResult(f"{rel(csv_path)} is not a complete, clean run: {'; '.join(problems)}. Run the "
+                                   "eval again from a clean git tree, or pass --allow-partial to publish it with "
+                                   "its status in the table")
 
 
-def update_readme(csv_path: str | Path, readme: str | Path, k6_summary: str | Path | None = None) -> None:
-    check_model_result(csv_path)
+def update_readme(csv_path: str | Path, readme: str | Path, k6_summary: str | Path | None = None,
+                  allow_partial: bool = False) -> None:
+    check_model_result(csv_path, allow_partial=allow_partial)
     readme = Path(readme)
     text = readme.read_text(encoding="utf-8")
     if START not in text or END not in text:
@@ -181,11 +240,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("csv")
     parser.add_argument("--readme", help="update this README between the EVAL markers")
     parser.add_argument("--k6-summary")
+    parser.add_argument("--allow-partial", action="store_true",
+                        help="publish an interrupted, aborted, short or dirty-tree run, labelled as such")
     args = parser.parse_args(argv)
     if args.readme:
         try:
-            update_readme(args.csv, args.readme, args.k6_summary)
-        except NotAModelResult as exc:
+            update_readme(args.csv, args.readme, args.k6_summary, allow_partial=args.allow_partial)
+        except (NotAModelResult, IncompleteResult) as exc:
             print(f"refusing to update {args.readme}: {exc}", file=sys.stderr)
             return 2
         print(f"updated {args.readme}")

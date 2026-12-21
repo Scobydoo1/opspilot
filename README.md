@@ -60,7 +60,7 @@ Before each eval run the cluster must be healthy (no opspilot alerts, all pods r
 
 ## Results
 
-No eval has been run yet, so there are no numbers here. The grader (`evals/grader.py`) checks the action's arguments too (postgres back to exactly 1 replica, connection exhaustion fixed by scaling down to 2 or fewer), needs one fix per cause in the two-fault incidents and `escalate=true` where the agent must escalate; these rules were tightened on 2026-12-21, before any model result existed. They will be generated from `evals/results/` by `python -m evals.report <results.csv> --readme README.md`, which also states the backend and model and refuses results from scripted runs. Results from the simulated cluster are labelled as such and are not cluster numbers.
+No eval has been run yet, so there are no numbers here. The grader (`evals/grader.py`) checks the action's arguments too (postgres back to exactly 1 replica, connection exhaustion fixed by scaling down to 2 or fewer), needs one fix per cause in the two-fault incidents and `escalate=true` where the agent must escalate; these rules were tightened on 2026-12-21, before any model result existed. They will be generated from `evals/results/` by `python -m evals.report <results.csv> --readme README.md`, which also states the backend, model, run status and run count. It refuses scripted and human runs, and runs that were interrupted, aborted, are short of the planned runs or ran from a git tree with uncommitted changes; `--allow-partial` publishes such a run with its status and a dirty flag in the table. `python -m evals.cv_line` refuses all of these, with no override. Results from the simulated cluster are labelled as such and are not cluster numbers.
 
 <!-- EVAL:START -->
 _No eval results yet._
