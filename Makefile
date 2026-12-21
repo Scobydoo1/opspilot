@@ -8,7 +8,10 @@ CONTEXT   ?= kind-$(CLUSTER)
 NS        ?= opspilot
 OBS_NS    ?= observability
 TAG       ?= dev
-PY        ?= python3
+# Python for every target: the project venv once `make venv` made it, else python3 (override with PY=...)
+PY        ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+# Python that creates the venv
+BOOTSTRAP_PY ?= python3
 ID        ?= INC-02
 RUNS      ?= 3
 SERVICES  := gateway orders payments
@@ -31,8 +34,8 @@ export IMAGE_TAG := $(TAG)
 help: ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
 
-venv: ## create .venv with all Python dependencies
-	$(PY) -m venv .venv
+venv: ## create .venv with all Python dependencies (later targets use .venv/bin/python)
+	$(BOOTSTRAP_PY) -m venv .venv
 	.venv/bin/pip install -r requirements-dev.txt
 
 cluster: ## create the kind cluster "opspilot"

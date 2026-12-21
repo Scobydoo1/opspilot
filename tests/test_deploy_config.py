@@ -154,3 +154,10 @@ def test_env_example_documents_the_token_without_a_value():
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert re.search(r"^OPSPILOT_WEBHOOK_TOKEN=$", text, re.M)
     assert 'python -c "import secrets; print(secrets.token_urlsafe(32))"' in text
+
+
+def test_make_uses_the_venv_python_when_it_exists():
+    text = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^PY\s*\?=\s*\$\(if \$\(wildcard \.venv/bin/python\),\.venv/bin/python,python3\)$", text, re.M)
+    # the venv itself is created by a separate bootstrap Python, not by the venv's own python
+    assert "$(BOOTSTRAP_PY) -m venv .venv" in _target("venv") and "$(PY)" not in _target("venv")

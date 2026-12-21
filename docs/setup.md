@@ -25,6 +25,7 @@ Linux / macOS / WSL2:
 
 ```bash
 make venv            # python3 -m venv .venv && pip install -r requirements-dev.txt
+                     # every other make target then uses .venv/bin/python (override with PY=...)
 .venv/bin/python -m pytest
 ```
 
