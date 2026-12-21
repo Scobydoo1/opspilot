@@ -29,7 +29,7 @@ export KUBE_CONTEXT := $(CONTEXT)
 export IMAGE_TAG := $(TAG)
 
 .PHONY: help venv cluster cluster-delete images load secrets up down webhook-secret observability port-forward \
-        chaos restore agent demo sim-demo eval eval-sim test smoke lint
+        chaos restore agent demo sim-demo sim-demo-scripted eval eval-sim test smoke lint
 
 help: ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
@@ -144,6 +144,11 @@ sim-demo: ## INC-02 end to end on the simulated cluster (needs Claude credential
 	$(PY) -m chaos.cli --backend sim reset
 	$(PY) -m chaos.cli --backend sim run INC-02
 	$(PY) -m agent.cli --backend sim --from-sim
+
+sim-demo-scripted: ## INC-02 on the simulated cluster with canned model replies (no cluster, no credentials)
+	$(PY) -m chaos.cli --backend sim reset
+	$(PY) -m chaos.cli --backend sim run INC-02
+	$(PY) -m agent.cli --backend sim --from-sim --scripted tests/fixtures/scripted_inc02.json
 
 eval: ## run the 30-incident eval on the cluster (RUNS per incident)
 	$(PY) -m evals.run_eval --backend k8s --runs $(RUNS)

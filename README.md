@@ -44,6 +44,8 @@ py -3.12 -m venv .venv
 
 The last command replays canned model replies (no credentials needed). Drop `--scripted ...` to have Claude diagnose it (`ant auth login`, or `ANTHROPIC_API_KEY` in `.env`).
 
+The same offline journey on Linux / macOS / WSL2, no cluster and no credentials: `make venv && make sim-demo-scripted`. With Claude credentials, `make sim-demo` lets the model diagnose it.
+
 Linux / macOS / WSL2 with a kind cluster:
 
 ```bash

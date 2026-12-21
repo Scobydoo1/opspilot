@@ -104,7 +104,8 @@ def main(argv: list[str] | None = None) -> int:
 
         alert = observe.webhook_payload(SimStore().load())
         if alert["status"] != "firing":
-            print("no alerts are firing in the simulated cluster; inject one with: python -m chaos.cli run INC-02")
+            print("no alerts are firing in the simulated cluster; inject one with: "
+                  "python -m chaos.cli --backend sim run INC-02")
             return 1
     elif args.from_alertmanager:
         from agent.alertsource import wait_for_alerts

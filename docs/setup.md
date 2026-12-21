@@ -80,6 +80,8 @@ Models (change them in `.env`): `LLM_MODEL=claude-sonnet-5-5` for the interactiv
 .venv\Scripts\python -m evals.run_eval --backend sim --runs 3
 ```
 
+On Linux, macOS or WSL2 the first two have make targets: `make sim-demo-scripted` (no credentials) and `make sim-demo`.
+
 Results go to `evals/results/<date>-sim-<model>/`. They are numbers about the simulated cluster, never about a real one.
 
 ## 4. Real cluster on Windows 11 with WSL2

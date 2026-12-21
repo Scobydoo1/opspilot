@@ -192,3 +192,11 @@ def test_cli_turns_an_api_auth_error_into_one_line(sim_store, approval_key, tmp_
     assert agent_main(["--backend", "sim", "--from-sim", "--transport", "inprocess", "--log-dir", str(tmp_path)]) == 2
     last = capsys.readouterr().out.strip().splitlines()[-1]
     assert "AuthenticationError" in last and "ant auth login" in last
+
+
+# ------------------------------------------------------------------ CLI hints (U6)
+def test_from_sim_hint_names_the_sim_backend(sim_store, approval_key, tmp_path, capsys):
+    assert agent_main(["--backend", "sim", "--from-sim", "--scripted", str(SCRIPT), "--transport", "inprocess",
+                       "--log-dir", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "python -m chaos.cli --backend sim run INC-02" in out

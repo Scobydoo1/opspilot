@@ -294,3 +294,26 @@ def test_runbooks_name_no_incident_and_no_fix():
     assert not re.search(r"INC-\d+", runbooks)
     for word in ("rollback", "roll back", "rollout undo", "scale ", "restart the", "kubectl rollout restart"):
         assert word not in runbooks.lower(), word
+
+
+# ------------------------------------------------------------------ docs and make journeys (U3, U7)
+def test_no_file_mentions_a_webhook_url_variable_nothing_reads():
+    name = "ALERT_WEBHOOK" + "_URL"
+    skip = {".venv", ".git", "node_modules", "results", "logs", "target", ".sim", ".chaos", "__pycache__"}
+    hits = []
+    for path in ROOT.rglob("*"):
+        if path.is_file() and not skip & set(path.relative_to(ROOT).parts) and path.suffix in (
+                ".md", ".py", ".yaml", ".yml", ".tf", ".example", ".json", ".toml", "") and path.stat().st_size < 2e6:
+            if name in path.read_text(encoding="utf-8", errors="ignore"):
+                hits.append(str(path.relative_to(ROOT)))
+    assert hits == []
+
+
+def test_make_sim_demo_scripted_needs_no_credentials():
+    recipe = _target("sim-demo-scripted")
+    assert "agent.cli check" not in recipe
+    assert "--backend sim --from-sim --scripted tests/fixtures/scripted_inc02.json" in recipe
+    assert "chaos.cli --backend sim run INC-02" in recipe
+    phony = re.search(r"^\.PHONY:((?:.*\\\n)*.*)$", (ROOT / "Makefile").read_text(encoding="utf-8"), re.M).group(1)
+    assert "sim-demo-scripted" in phony.split()
+    assert "make sim-demo-scripted" in (ROOT / "README.md").read_text(encoding="utf-8")
