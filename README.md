@@ -58,7 +58,7 @@ make eval             # 30 incidents x 3 runs, no actions executed
 
 ## Results
 
-No eval has been run yet, so there are no numbers here. They will be generated from `evals/results/` by `python -m evals.report <results.csv> --readme README.md`, which also states the backend and model. Results from the simulated cluster are labelled as such and are not cluster numbers.
+No eval has been run yet, so there are no numbers here. They will be generated from `evals/results/` by `python -m evals.report <results.csv> --readme README.md`, which also states the backend and model and refuses results from scripted runs. Results from the simulated cluster are labelled as such and are not cluster numbers.
 
 <!-- EVAL:START -->
 _No eval results yet._

@@ -28,7 +28,7 @@ Short records of the choices that shape OpsPilot: the context, the decision, and
 
 ## 4. HMAC approval tokens, single use, two-minute TTL
 
-**Decision.** Token = `base64url(payload).hex(hmac_sha256(key, payload))` with payload `{tool, args, nonce, exp}`. The server checks the signature, that the arguments match exactly, the expiry, and that the nonce was never used (`NonceRegistry`, kept in `logs/used-nonces.json` across restarts). The key comes from `OPSPILOT_APPROVAL_KEY`; if it is unset the CLI makes a random one for the process.
+**Decision.** Token = `base64url(payload).hex(hmac_sha256(key, payload))` with payload `{tool, args, nonce, exp}`. The server checks the signature, that the arguments match exactly, the expiry, and that the nonce was never used (`NonceRegistry`, kept in `logs/used-nonces.json` across restarts, written atomically; if that file cannot be read, every token is refused until it is fixed). The key comes from `OPSPILOT_APPROVAL_KEY`; if it is unset the CLI makes a random one for the process.
 
 **Why not a plain flag.** A flag can be replayed or reused for other arguments. A signed, argument-bound, single-use token cannot.
 
