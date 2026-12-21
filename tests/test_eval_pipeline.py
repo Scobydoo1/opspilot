@@ -293,3 +293,15 @@ def test_readme_table_arithmetic(tmp_path):
 def test_cost_is_na_only_when_no_run_has_a_cost(tmp_path):
     s = report.summarize(report.read_rows(write_csv(tmp_path / "results.csv", [("no_alert", ""), ("error", "")])))
     assert s["total_cost_usd"] is None and report.cost_text(s).startswith("n/a")
+
+
+def test_cv_line_cites_tests_for_the_approval_token_claim(sim_store, approval_key, tmp_path, capsys):
+    d = run(tmp_path)
+    assert cv_line.main([str(d / "results.csv")]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    (token_line,) = [ln for ln in lines if "approval token" in ln]
+    assert "tests/test_actions.py" in token_line and "tests/test_tokens.py" in token_line
+    assert "results.csv" not in token_line  # the eval runs in no-action mode; the CSV cannot show this
+    for ln in lines:
+        if "acceptable fix" in ln or "root cause" in ln:
+            assert "results.csv" in ln
