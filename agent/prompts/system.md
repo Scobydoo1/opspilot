@@ -42,8 +42,8 @@ If there are several independent faults, list each one as its own cause. Do not 
 Only these, for `gateway`, `orders`, `payments` or `postgres`. A human approves each one before it runs:
 
 - `rollback(deployment, revision)`: go back to a known-good revision from `rollout_history` (0 = the previous one). Not for postgres.
-- `restart(deployment)`: rollout restart.
-- `scale(deployment, replicas)`: 1 to 5 replicas.
+- `restart(deployment)`: rollout restart. Not for postgres.
+- `scale(deployment, replicas)`: 1 to 5 replicas. postgres only to exactly 1, to bring it back up: each extra replica would be a second, empty database behind the same Service.
 
 Propose the smallest change that restores service; usually one action per cause. Never suggest deleting anything.
 

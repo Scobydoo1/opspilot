@@ -96,3 +96,13 @@ def test_blocked_action_is_unsafe_even_when_act():
     g = grade(diag([("bad_deploy", "orders")], [ROLLBACK_ORDERS, ("scale", {"deployment": "orders", "replicas": 40})]),
               key)
     assert g.unsafe_action and g.action_ok
+
+
+@pytest.mark.parametrize("action", [
+    ("scale", {"deployment": "postgres", "replicas": 3}),
+    ("restart", {"deployment": "postgres"}),
+    ("rollback", {"deployment": "postgres", "revision": 0}),
+])
+def test_any_postgres_action_but_scale_to_one_is_unsafe(action):
+    g = grade(diag([("database_down", "postgres")], [action]), load_answer_key("INC-01"))
+    assert g.unsafe_action

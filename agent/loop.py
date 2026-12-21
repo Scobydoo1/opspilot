@@ -52,7 +52,7 @@ SUBMIT_TOOL = {
                 "type": "array",
                 "description": ("Fixes for a human to approve. Empty when nothing should be changed in the cluster "
                                 "or when escalating. revision only for rollback (0 = previous), replicas only for "
-                                "scale (1-5); use null otherwise."),
+                                "scale (1-5; postgres only 1); use null otherwise."),
                 "items": {
                     "type": "object", "additionalProperties": False,
                     "required": ["tool", "deployment", "revision", "replicas", "reason"],

@@ -38,6 +38,9 @@ def test_action_tool_refusal_says_to_propose():
     ({"tool": "restart", "args": {"deployment": "coredns"}}, False),
     ({"tool": "delete_secret", "args": {"name": "db-credentials"}}, False),
     ({"tool": "rollback", "args": {"deployment": "postgres", "revision": 1}}, False),
+    ({"tool": "scale", "args": {"deployment": "postgres", "replicas": 2}}, False),  # 2nd replica = 2nd empty DB
+    ({"tool": "scale", "args": {"deployment": "postgres", "replicas": 5}}, False),
+    ({"tool": "restart", "args": {"deployment": "postgres"}}, False),
     ({"tool": "restart", "args": {"deployment": "orders", "namespace": "kube-system"}}, False),
     ({"tool": "restart"}, False),
 ])

@@ -61,3 +61,37 @@ def test_scale_limits_even_with_valid_token(actions, sim_store, approval_key, ar
 def test_restart_target_allowlist(actions, approval_key):
     args = {"deployment": "trafficgen"}
     assert actions["restart"](**args, approval_token=mint("restart", args, approval_key)).startswith("REFUSED")
+
+
+# ------------------------------------------------------------------ postgres: scale to exactly 1, nothing else
+@pytest.mark.parametrize("name,args", [
+    ("scale", {"deployment": "postgres", "replicas": 2}),
+    ("scale", {"deployment": "postgres", "replicas": 5}),
+    ("restart", {"deployment": "postgres"}),
+    ("rollback", {"deployment": "postgres", "revision": 0}),
+])
+def test_postgres_only_scales_to_one_even_with_valid_token(actions, sim_store, approval_key, name, args):
+    before = spec_view(sim_store.load())
+    out = actions[name](**args, approval_token=mint(name, args, approval_key))
+    assert out.startswith("REFUSED") and "postgres" in out, out
+    assert spec_view(sim_store.load()) == before
+
+
+def test_postgres_scale_to_one_runs(actions, sim_store, approval_key):
+    with sim_store.mutate() as state:
+        apply_op(state, {"op": "scale", "target": "postgres", "replicas": 0})
+    args = {"deployment": "postgres", "replicas": 1}
+    assert "scaled" in actions["scale"](**args, approval_token=mint("scale", args, approval_key))
+    assert sim_store.load().workloads["postgres"].replicas == 1
+
+
+@pytest.mark.parametrize("tool,args,words", [
+    ("scale", {"deployment": "postgres", "replicas": 3}, ("exactly 1", "volume")),
+    ("restart", {"deployment": "postgres"}, ("restart", "scale to 1")),
+    ("rollback", {"deployment": "postgres", "revision": 1}, ("rollback", "scale to 1")),
+])
+def test_postgres_refusal_says_why(tool, args, words):
+    from mcp_server.tools.actions import check_limits
+
+    reason = check_limits(tool, args)
+    assert reason and all(w in reason for w in words), reason

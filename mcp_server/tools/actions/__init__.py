@@ -3,8 +3,8 @@
 Every call needs `approval_token`, minted by `agent/approval.py` only after a
 human typed `y` for exactly this tool and these arguments. The token is
 HMAC-signed, expires after 120 s and works once. Limits (target allowlist,
-1-5 replicas) are enforced here too, whatever the token says. The LLM never
-sees these tools.
+1-5 replicas, postgres only scaled to exactly 1) are enforced here too,
+whatever the token says. The LLM never sees these tools.
 """
 
 from __future__ import annotations
@@ -33,8 +33,20 @@ def check_limits(tool: str, args: dict) -> str | None:
         revision = args.get("revision")
         if not isinstance(revision, int) or isinstance(revision, bool) or revision < 0:
             return "revision must be a non-negative integer (0 = previous revision)"
-        if target == "postgres":
-            return "rollback is not supported for the postgres StatefulSet"
+    if target == "postgres":
+        return _postgres_limit(tool, args)
+    return None
+
+
+def _postgres_limit(tool: str, args: dict) -> str | None:
+    """postgres is one StatefulSet replica with its own volume behind one Service.
+    The only action allowed on it is bringing it back up: scale to exactly 1."""
+    if tool != "scale":
+        return (f"{tool} is not allowed on postgres (the single database replica); the only postgres action is "
+                "scale to 1 replica to bring it back up; anything else needs a human")
+    if args.get("replicas") != 1:
+        return ("postgres can only be scaled to exactly 1 replica: each extra replica gets its own empty volume "
+                "behind the same Service, which splits the data")
     return None
 
 
@@ -62,7 +74,7 @@ def make_action_tools(backend: Backend, key: str | None = None,
         return guarded("rollback", args, approval_token, lambda: backend.rollback(deployment, revision))
 
     def scale(deployment: str, replicas: int, approval_token: str = "") -> str:
-        """Scale a workload to 1-5 replicas. Requires a human approval token."""
+        """Scale a workload to 1-5 replicas (postgres: exactly 1). Requires a human approval token."""
         args = {"deployment": deployment, "replicas": replicas}
         return guarded("scale", args, approval_token, lambda: backend.scale(deployment, replicas))
 

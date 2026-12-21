@@ -171,6 +171,8 @@ FastMCP over stdio, `python -m mcp_server.server`. Backend from
   token minted by `agent/approval.py` over `{tool, args, nonce, exp}` with
   `OPSPILOT_APPROVAL_KEY`; tokens are single use and expire after 120 s.
   Targets limited to `gateway, orders, payments, postgres`; replicas 1–5.
+  postgres: only `scale` to exactly 1 (restart, rollback and any other
+  replica count are refused: each StatefulSet replica has its own volume).
 
 ## 8. Agent (`agent/`)
 

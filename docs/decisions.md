@@ -22,7 +22,7 @@ Short records of the choices that shape OpsPilot: the context, the decision, and
 
 **Context.** An LLM that can restart or roll back production on its own is the risk this project exists to avoid.
 
-**Decision.** The model only receives the read-only tools plus `submit_diagnosis`. Proposed actions come back as data. `agent/approval.py` shows each one and asks `y/N`; only `y` or `yes` approves. The runner then calls the action tool with an approval token. Action tools in `mcp_server/tools/actions/` check limits (allowed targets, 1-5 replicas, no rollback of postgres) and refuse without a valid token, so another MCP client cannot use them either. A tool call for an action from the model is refused by the guardrails and logged.
+**Decision.** The model only receives the read-only tools plus `submit_diagnosis`. Proposed actions come back as data. `agent/approval.py` shows each one and asks `y/N`; only `y` or `yes` approves. The runner then calls the action tool with an approval token. Action tools in `mcp_server/tools/actions/` check limits (allowed targets, 1-5 replicas; postgres may only be scaled to exactly 1, never restarted, rolled back or scaled out, because each extra replica gets its own empty volume behind the same Service) and refuse without a valid token, so another MCP client cannot use them either. A tool call for an action from the model is refused by the guardrails and logged.
 
 **Cost.** Every fix needs a person at the keyboard. That is the point for the MVP.
 

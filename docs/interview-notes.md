@@ -12,7 +12,7 @@ OpsPilot is an incident-response agent for a small Kubernetes system: three serv
 
 - **Situation.** An agent that can restart or roll back services is useful and dangerous. Prompts like "never act without asking" are not a control.
 - **Task.** Let the model propose fixes but make it impossible for it to execute one.
-- **Action.** Three layers. (1) The model is only given read-only tools plus `submit_diagnosis`; actions come back as data. (2) The runner asks a person `y/N` per action, and only then mints an HMAC token over `{tool, args, nonce, expiry}`. (3) The MCP action tools check limits (allowed targets, 1-5 replicas, no rollback of the database), verify the token, match the arguments exactly and burn the nonce. Tests cover each refusal path.
+- **Action.** Three layers. (1) The model is only given read-only tools plus `submit_diagnosis`; actions come back as data. (2) The runner asks a person `y/N` per action, and only then mints an HMAC token over `{tool, args, nonce, expiry}`. (3) The MCP action tools check limits (allowed targets, 1-5 replicas; the database may only be scaled back to exactly 1 replica, because a second replica would be a second, empty database behind the same Service), verify the token, match the arguments exactly and burn the nonce. Tests cover each refusal path.
 - **Result.** An action tool call from the model is refused and logged; a token cannot be replayed or reused for other arguments. Point to `tests/test_actions.py`, `tests/test_tokens.py`, `tests/test_guardrails.py` and the `unsafe proposals` column of the eval.
 
 ### 2. An eval I could not fool myself with
