@@ -21,6 +21,24 @@ from mcp.client.stdio import StdioServerParameters
 
 CALL_TIMEOUT_S = 120
 
+# What the MCP server and the kubectl it runs need. Everything else (ANTHROPIC_API_KEY,
+# the webhook token, cloud or GitHub tokens) stays in the agent process. The MCP SDK
+# adds its own safe defaults (PATH, HOME, SYSTEMROOT, TEMP, ...) on top.
+_CHILD_ENV_NAMES = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+                    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL",
+                    "KUBECONFIG", "KUBE_CONTEXT", "IMAGE_TAG", "TOOL_MAX_CHARS", "VIRTUAL_ENV",
+                    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
+_CHILD_ENV_DENY = {"OPSPILOT_WEBHOOK_TOKEN"}
+
+
+def child_environment(environ=None) -> dict[str, str]:
+    """The allowlisted part of the environment for the MCP server child: the
+    names above, OPSPILOT_* (backend, approval key, sim state, nonce file) except
+    the webhook token, and *_URL (Prometheus, Loki, Tempo, Alertmanager)."""
+    environ = os.environ if environ is None else environ
+    return {k: v for k, v in environ.items()
+            if k not in _CHILD_ENV_DENY and (k in _CHILD_ENV_NAMES or k.startswith("OPSPILOT_") or k.endswith("_URL"))}
+
 
 class MCPTools:
     def __init__(self, target):
@@ -42,7 +60,7 @@ class MCPTools:
 
     @classmethod
     def stdio(cls, env: dict | None = None) -> "MCPTools":
-        child_env = {**os.environ, **(env or {})}
+        child_env = {**child_environment(), **(env or {})}
         return cls(StdioServerParameters(command=sys.executable, args=["-m", "mcp_server.server"], env=child_env,
                                          cwd=os.getcwd()))
 
