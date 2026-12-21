@@ -35,6 +35,14 @@ def fix_text(entry: dict) -> str:
     return f"{entry['tool']} {entry['target']}" + (f" ({args})" if args else "")
 
 
+# Notes printed under the table: things the answer key cannot say.
+NOTES = {
+    "INC-17": "the leak is in off-heap (direct) buffers capped at 1g, above the 512Mi container limit, so the "
+              "container should be OOMKilled before the JVM runs out of memory; this OOMKilled path is to be "
+              "confirmed on the first cluster run (until then the sim alone shows it).",
+}
+
+
 def markdown_table() -> str:
     """docs/incidents.md, generated from incidents/*.yaml and chaos/scenarios/*.yaml."""
     from chaos.scenarios import load_scenario
@@ -57,6 +65,8 @@ def markdown_table() -> str:
         cell = lambda s: str(s).replace("|", "\\|")  # noqa: E731
         lines.append(f"| {key['id']} | {cell(key['title'])} | {cell(key['injection'])} | "
                      f"{', '.join(scenario.expected_alerts)} | {causes} | {key['agent_should']} | {fixes} |")
+    if NOTES:
+        lines += ["", "## Notes", ""] + [f"- {i}: {NOTES[i]}" for i in sorted(NOTES)]
     return "\n".join(lines) + "\n"
 
 

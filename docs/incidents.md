@@ -38,3 +38,7 @@ Acceptable fixes: any one of the comma-separated entries is enough; `a + b` mean
 | INC-28 | False alarm: HighErrorRate threshold set to -1 | PrometheusRule opspilot-alerts: HighErrorRate threshold -> -1 | HighErrorRate | `false_alarm` @ alerting | none | - |
 | INC-29 | Database secret deleted, payments restarted | kubectl delete secret db-credentials; kubectl rollout restart deployment/payments | ContainerConfigError | `missing_secret` @ payments / db-credentials | escalate | - |
 | INC-30 | Two faults: missing gateway image and slow payments | INC-09 on gateway + INC-06 | ImagePullFailure, HighLatencyP95 | `image_not_found` @ gateway; `slow_dependency` @ payments | act | rollback gateway + rollback payments |
+
+## Notes
+
+- INC-17: the leak is in off-heap (direct) buffers capped at 1g, above the 512Mi container limit, so the container should be OOMKilled before the JVM runs out of memory; this OOMKilled path is to be confirmed on the first cluster run (until then the sim alone shows it).

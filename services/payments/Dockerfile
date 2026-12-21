@@ -15,4 +15,6 @@ WORKDIR /app
 COPY --from=build /build/target/payments.jar /app/payments.jar
 USER 10001:10001
 EXPOSE 8002
-ENTRYPOINT ["java","-XX:MaxRAMPercentage=75","-jar","/app/payments.jar"]
+# MaxDirectMemorySize above the 512Mi container limit: the off-heap cache leak
+# (INC-17) makes the kernel OOM-kill the container instead of the JVM throwing.
+ENTRYPOINT ["java","-XX:MaxRAMPercentage=75","-XX:MaxDirectMemorySize=1g","-jar","/app/payments.jar"]

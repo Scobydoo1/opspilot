@@ -333,3 +333,26 @@ def test_dependabot_watches_every_ecosystem_weekly():
 def test_readme_lists_pinning_actions_by_sha_as_a_next_step():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "pin Actions by commit SHA" in readme.split("## Next steps", 1)[1]
+
+
+# ------------------------------------------------------------------ INC-17: the container limit is hit first (L7)
+def _bytes(quantity: str) -> int:
+    units = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "k": 2**10, "m": 2**20, "g": 2**30}
+    m = re.fullmatch(r"(\d+)([A-Za-z]*)", quantity)
+    return int(m.group(1)) * units.get(m.group(2), 1)
+
+
+def test_payments_direct_memory_cap_is_above_its_container_limit():
+    entry = json.loads(next(ln for ln in (ROOT / "services" / "payments" / "Dockerfile").read_text(
+        encoding="utf-8").splitlines() if ln.startswith("ENTRYPOINT "))[len("ENTRYPOINT "):])
+    (flag,) = [a for a in entry if a.startswith("-XX:MaxDirectMemorySize=")]
+    values = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    limit = values["apps"]["payments"]["resources"]["limits"]["memory"]
+    assert _bytes(flag.split("=", 1)[1]) > _bytes(limit)  # the kernel OOM-kills before the JVM refuses
+    assert entry.index(flag) < entry.index("-jar")
+
+
+def test_incidents_md_notes_that_inc17_oomkill_is_unconfirmed():
+    text = (ROOT / "docs" / "incidents.md").read_text(encoding="utf-8")
+    note = next(ln for ln in text.splitlines() if ln.startswith("- INC-17"))
+    assert "OOMKilled" in note and "first cluster run" in note
