@@ -39,6 +39,20 @@ resource "kubernetes_secret" "db_credentials" {
   }
 }
 
+# Bearer token Alertmanager sends to the agent webhook (mounted through
+# alertmanager.alertmanagerSpec.secrets). Same value as OPSPILOT_WEBHOOK_TOKEN in
+# .env; it comes from TF_VAR_webhook_token and lives only in the local state and
+# the cluster.
+resource "kubernetes_secret" "webhook_token" {
+  metadata {
+    name      = "opspilot-webhook-token"
+    namespace = kubernetes_namespace.observability.metadata[0].name
+  }
+  data = {
+    token = var.webhook_token
+  }
+}
+
 resource "helm_release" "kube_prometheus_stack" {
   name       = "kube-prometheus-stack"
   repository = "https://prometheus-community.github.io/helm-charts"
@@ -47,6 +61,7 @@ resource "helm_release" "kube_prometheus_stack" {
   namespace  = kubernetes_namespace.observability.metadata[0].name
   values     = [file("${path.module}/../observability/kube-prometheus-stack.yaml")]
   timeout    = 900
+  depends_on = [kubernetes_secret.webhook_token]
 }
 
 resource "helm_release" "loki" {

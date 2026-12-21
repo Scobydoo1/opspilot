@@ -196,7 +196,11 @@ FastMCP over stdio, `python -m mcp_server.server`. Backend from
 - `approval.py`: prints each validated proposed action, asks `y/n`, mints a
   token on `y`. Modes: `interactive`, `no-action` (eval: never asks, never acts).
 - `webhook.py`: `POST /alerts` (Alertmanager v4 JSON), `GET /health`, queue +
-  single worker, dedupe by `groupKey` for 10 minutes.
+  single worker, dedupe by `groupKey` for 10 minutes. Listens on 127.0.0.1 by
+  default; any other address needs `OPSPILOT_WEBHOOK_TOKEN`, and then every POST
+  needs `Authorization: Bearer <token>` (Alertmanager reads it from the Secret
+  `opspilot-webhook-token`). Queue of 20 (429 when full), 10 s request timeout,
+  Content-Length checks (400/413), labels and annotations must be string maps.
 - Session log: `logs/<UTC timestamp>-<label>.json` with every LLM call
   (usage, stop reason, duration), tool call (args, redacted result preview,
   duration), the diagnosis, approval decisions, action results, totals

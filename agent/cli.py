@@ -3,7 +3,8 @@
     python -m agent.cli --backend sim --alert-file tests/fixtures/alert_inc02.json
     python -m agent.cli --backend sim --from-sim                 # alert built from the simulated cluster
     python -m agent.cli --backend sim --from-sim --scripted tests/fixtures/scripted_inc02.json   # offline demo
-    python -m agent.cli serve --port 8080                         # Alertmanager webhook receiver
+    python -m agent.cli serve --port 8080                         # Alertmanager webhook receiver (127.0.0.1)
+    python -m agent.cli serve --host 172.18.0.1                   # reachable from kind; needs OPSPILOT_WEBHOOK_TOKEN
 """
 
 from __future__ import annotations
@@ -51,7 +52,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scripted", help="replay a scripted LLM (offline demo; not a real model)")
     parser.add_argument("--transport", default="stdio", choices=["stdio", "inprocess"])
     parser.add_argument("--port", type=int, default=int(os.environ.get("AGENT_WEBHOOK_PORT", 8080)))
-    parser.add_argument("--host", default=os.environ.get("AGENT_WEBHOOK_HOST", "0.0.0.0"))
+    parser.add_argument("--host", default=os.environ.get("AGENT_WEBHOOK_HOST", "127.0.0.1"),
+                        help="address the webhook listens on (default 127.0.0.1; any other needs "
+                             "OPSPILOT_WEBHOOK_TOKEN)")
     parser.add_argument("--log-dir", default="logs")
     args = parser.parse_args(argv)
 
@@ -60,13 +63,18 @@ def main(argv: list[str] | None = None) -> int:
     ensure_approval_key()
 
     if args.command == "serve":
-        from agent.webhook import serve
+        from agent import webhook
 
+        token = os.environ.get(webhook.TOKEN_ENV, "").strip() or None
+        problem = webhook.bind_problem(args.host, token)
+        if problem:
+            print(f"[opspilot] {problem}")
+            return 2
         with _tools(args) as tools:
             llm = _llm(args)
-            serve(args.port, lambda payload: handle_alert(payload, mode=args.mode, backend_name=args.backend,
-                                                          llm=llm, tools=tools, log_dir=args.log_dir),
-                  host=args.host)
+            webhook.serve(args.port, lambda payload: handle_alert(payload, mode=args.mode, backend_name=args.backend,
+                                                                  llm=llm, tools=tools, log_dir=args.log_dir),
+                          host=args.host, token=token)
         return 0
 
     if args.from_sim:

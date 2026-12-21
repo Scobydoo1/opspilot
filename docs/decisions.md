@@ -80,3 +80,5 @@ Tool output is cut at 4000 characters with a note to narrow the query, the agent
 ## 13. Alerts: webhook and polling
 
 `make agent` runs the Alertmanager webhook receiver (deduplicated queue). `make demo` and the eval poll the Alertmanager API instead, because the address kind uses to reach the host depends on the Docker network on each machine.
+
+The webhook needs a bearer token (`OPSPILOT_WEBHOOK_TOKEN`, compared in constant time; Alertmanager reads it from a mounted Secret) whenever it listens on anything but loopback, and the default address is `127.0.0.1`. Anyone who can reach the port could otherwise start paid diagnoses and steer them with forged alert text. The queue holds at most 20 alert groups (429 after that), each request has a 10 s socket timeout, bodies are size-checked, and labels and annotations must be maps of strings.

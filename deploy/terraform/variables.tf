@@ -50,3 +50,14 @@ variable "argocd_chart_version" {
   type    = string
   default = "7.7.11"
 }
+
+variable "webhook_token" {
+  type        = string
+  sensitive   = true
+  description = "Bearer token Alertmanager sends to the agent webhook: the OPSPILOT_WEBHOOK_TOKEN value from .env. Pass it as TF_VAR_webhook_token; never put it in a file in the repo."
+
+  validation {
+    condition     = length(var.webhook_token) >= 16
+    error_message = "Set TF_VAR_webhook_token to OPSPILOT_WEBHOOK_TOKEN from .env (generate one with: python -c \"import secrets; print(secrets.token_urlsafe(32))\")."
+  }
+}

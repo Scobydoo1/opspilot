@@ -44,3 +44,17 @@ def test_entry_points_read_dotenv_before_parsing(module, monkeypatch):
     monkeypatch.setattr(mod, "load_dotenv", _boom)
     with pytest.raises(_Loaded):
         mod.main(["--help"])
+
+
+def test_get_value_prefers_the_environment(tmp_path, monkeypatch, capsys):
+    from agent.dotenv import get_value, main
+
+    env = tmp_path / ".env"
+    env.write_text("OPS_TOKEN=from-file\n", encoding="utf-8")
+    monkeypatch.delenv("OPS_TOKEN", raising=False)
+    assert get_value("OPS_TOKEN", env) == "from-file"
+    assert get_value("OPS_NOPE", env) == ""
+    monkeypatch.setenv("OPS_TOKEN", "from-env")
+    assert get_value("OPS_TOKEN", env) == "from-env"
+    monkeypatch.chdir(tmp_path)
+    assert main(["get", "OPS_TOKEN"]) == 0 and capsys.readouterr().out == "from-env"

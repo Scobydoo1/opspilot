@@ -25,8 +25,8 @@ export OPSPILOT_BACKEND ?= k8s
 export KUBE_CONTEXT := $(CONTEXT)
 export IMAGE_TAG := $(TAG)
 
-.PHONY: help venv cluster cluster-delete images load secrets up down observability port-forward chaos restore \
-        agent demo sim-demo eval eval-sim test smoke lint
+.PHONY: help venv cluster cluster-delete images load secrets up down webhook-secret observability port-forward \
+        chaos restore agent demo sim-demo eval eval-sim test smoke lint
 
 help: ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
@@ -78,7 +78,22 @@ down: ## helm uninstall the app (asks first; keeps the namespace and secret)
 	@read -r -p "Uninstall release 'opspilot' from namespace $(NS)? [y/N] " ok; [ "$$ok" = "y" ] || { echo aborted; exit 1; }
 	$(HELM) uninstall opspilot -n $(NS)
 
-observability: ## install kube-prometheus-stack, Loki, Promtail, Tempo into "observability"
+WEBHOOK_SECRET := opspilot-webhook-token
+
+webhook-secret: ## create or update Secret opspilot-webhook-token (observability) from OPSPILOT_WEBHOOK_TOKEN (env or .env)
+	@$(KUBECTL) get namespace $(OBS_NS) >/dev/null 2>&1 || $(KUBECTL) create namespace $(OBS_NS)
+	@token="$$($(PY) -m agent.dotenv get OPSPILOT_WEBHOOK_TOKEN)"; \
+	if [ -z "$$token" ]; then \
+	  echo "OPSPILOT_WEBHOOK_TOKEN is not set. Generate one with"; \
+	  echo "  $(PY) -c 'import secrets; print(secrets.token_urlsafe(32))'"; \
+	  echo "and add OPSPILOT_WEBHOOK_TOKEN=<that value> to .env, then run make observability again."; \
+	  exit 1; \
+	fi; \
+	printf '%s' "$$token" | $(KUBECTL) -n $(OBS_NS) create secret generic $(WEBHOOK_SECRET) --from-file=token=/dev/stdin \
+	  --dry-run=client -o yaml | $(KUBECTL) apply -f - >/dev/null; \
+	echo "secret $(WEBHOOK_SECRET) is up to date (value never printed)"
+
+observability: webhook-secret ## install kube-prometheus-stack, Loki, Promtail, Tempo into "observability"
 	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null
 	helm repo add grafana https://grafana.github.io/helm-charts >/dev/null
 	helm repo update >/dev/null
@@ -108,8 +123,13 @@ chaos: ## inject an incident on the cluster: make chaos ID=INC-01
 restore: ## undo an incident: make restore ID=INC-01
 	$(PY) -m chaos.cli --backend k8s --context $(CONTEXT) restore $(ID)
 
-agent: ## start the Alertmanager webhook + agent (asks y/n before any action)
-	$(PY) -m agent.cli serve --backend k8s
+# Where `make agent` listens: Alertmanager (inside kind) posts to the gateway of the docker
+# network "kind" (deploy/observability/kube-prometheus-stack.yaml). Override with
+# `make agent AGENT_WEBHOOK_HOST=...`; any address but 127.0.0.1 needs OPSPILOT_WEBHOOK_TOKEN.
+AGENT_WEBHOOK_HOST ?= $(shell docker network inspect kind -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo 172.18.0.1)
+
+agent: ## start the Alertmanager webhook + agent on the kind gateway (needs OPSPILOT_WEBHOOK_TOKEN; asks y/n before any action)
+	$(PY) -m agent.cli serve --backend k8s --host "$(AGENT_WEBHOOK_HOST)"
 
 demo: ## INC-02 end to end on the cluster: inject, wait for the alert, diagnose, approve
 	$(PY) -m chaos.cli --backend k8s --context $(CONTEXT) run INC-02

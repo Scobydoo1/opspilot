@@ -65,6 +65,16 @@ Alerts with `namespace="opspilot"` go to the agent at
 gateway differs, see the comment in `kube-prometheus-stack.yaml`. Everything else
 goes to the `null` receiver.
 
+Alertmanager sends `Authorization: Bearer <token>` with the token from the
+Secret `opspilot-webhook-token` (mounted via `alertmanagerSpec.secrets`). Create
+it before installing the chart: `make webhook-secret` (part of
+`make observability`) copies `OPSPILOT_WEBHOOK_TOKEN` from `.env`, or by hand:
+
+```bash
+printf '%s' "$OPSPILOT_WEBHOOK_TOKEN" | kubectl -n observability create secret generic \
+  opspilot-webhook-token --from-file=token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
+```
+
 ## Dashboards
 
 `dashboards/generate.py` writes the three Grafana dashboards into

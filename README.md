@@ -47,6 +47,7 @@ The last command replays canned model replies (no credentials needed). Drop `--s
 Linux / macOS / WSL2 with a kind cluster:
 
 ```bash
+cp .env.example .env  # then set OPSPILOT_WEBHOOK_TOKEN, see docs/setup.md (Alertmanager -> agent auth)
 make venv && make cluster && make up && make observability && make up
 make smoke            # one order through all three services, same request_id in each log
 make port-forward     # in a second terminal
@@ -88,7 +89,7 @@ _No eval results yet._
 - The scripted demo replays fixed replies; it shows the plumbing, not the model.
 - payments (JVM) starts slowly with the small CPU limits used on a laptop.
 - The payments image downloads the OpenTelemetry Java agent without a checksum (`ADD` without `--checksum=sha256:...` in `services/payments/Dockerfile`); its sha256 has not been checked against the release yet.
-- The webhook listens on 0.0.0.0 so kind can reach it; run it only on a trusted network.
+- The webhook (`make agent`) listens on the kind network's gateway address and accepts only POSTs with the bearer token from `OPSPILOT_WEBHOOK_TOKEN`; it refuses to listen on any non-loopback address without one. The token travels in plain HTTP inside the Docker network (no TLS).
 - Costs come from the prices in `agent/pricing.py` (checked 2026-11-03).
 
 ## Next steps

@@ -127,6 +127,15 @@ Optional:
 
 ### 4.3 Bring the system up
 
+Alertmanager authenticates to the agent's webhook with a bearer token. Put one in `.env` before `make observability` (it copies the value into the Secret `opspilot-webhook-token` in `observability`, and the agent reads it from `.env`):
+
+```bash
+cp .env.example .env     # if you have not yet
+echo "OPSPILOT_WEBHOOK_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
+```
+
+Then:
+
 ```bash
 make venv
 make cluster          # kind cluster "opspilot" from deploy/kind/kind-config.yaml
@@ -150,7 +159,9 @@ make restore ID=INC-02
 make eval             # 30 incidents x 3 runs; about 8 min wait per alert at most, so plan a few hours
 ```
 
-To let Alertmanager push alerts to the agent instead of polling, run `make agent` and set `ALERT_WEBHOOK_URL` in `.env` to an address the kind node can reach (the default `http://172.18.0.1:8080/alerts` is the host side of kind's Docker network).
+To let Alertmanager push alerts to the agent instead of polling, run `make agent`. Alertmanager runs inside kind and posts to `http://172.18.0.1:8080/alerts`, the host side of the Docker network `kind`, so the agent has to listen on that address, not on `127.0.0.1` (the default of `python -m agent.cli serve`). `make agent` looks the address up with `docker network inspect kind -f '{{(index .IPAM.Config 0).Gateway}}'` (falling back to `172.18.0.1`); override it with `make agent AGENT_WEBHOOK_HOST=...`. If your gateway is not `172.18.0.1`, change the URL in `deploy/observability/kube-prometheus-stack.yaml` too and run `make observability` again. With Docker Desktop the kind gateway is inside Docker's VM: set the URL to `http://host.docker.internal:8080/alerts` and run `make agent AGENT_WEBHOOK_HOST=0.0.0.0`.
+
+The agent refuses to listen on any address but loopback without `OPSPILOT_WEBHOOK_TOKEN`, and with a token it answers 401 to any POST without `Authorization: Bearer <token>`. After changing the token in `.env`, run `make webhook-secret` (Alertmanager picks the new Secret up within about a minute) and restart `make agent`.
 
 ### 4.5 Tear down
 

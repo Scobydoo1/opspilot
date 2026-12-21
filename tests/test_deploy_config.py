@@ -96,3 +96,61 @@ def test_ci_renders_the_observability_charts_at_the_pinned_versions(ci, chart, v
                      rf"-n observability -f deploy/observability/{re.escape(values)}", script), chart
     # pin() reads the version from the Makefile, the single place the versions are set for make
     assert re.search(rf"^{version_var}\s*\?=\s*\S+", (ROOT / "Makefile").read_text(encoding="utf-8"), re.M)
+
+
+# ------------------------------------------------------------------ webhook token (Alertmanager -> agent)
+WEBHOOK_SECRET = "opspilot-webhook-token"
+
+
+def _kps():
+    return yaml.safe_load((OBS / "kube-prometheus-stack.yaml").read_text(encoding="utf-8"))
+
+
+def test_alertmanager_sends_the_bearer_token_from_a_mounted_secret():
+    values = _kps()
+    assert WEBHOOK_SECRET in values["alertmanager"]["alertmanagerSpec"]["secrets"]
+    (receiver,) = [r for r in values["alertmanager"]["config"]["receivers"] if r["name"] == "opspilot-agent"]
+    (hook,) = receiver["webhook_configs"]
+    auth = hook["http_config"]["authorization"]
+    # the operator mounts spec.secrets at /etc/alertmanager/secrets/<name>/; the value is never in the repo
+    assert auth == {"type": "Bearer", "credentials_file": f"/etc/alertmanager/secrets/{WEBHOOK_SECRET}/token"}
+
+
+def _target(name: str) -> str:
+    """The recipe of one Makefile target (its lines up to the next target)."""
+    text = (ROOT / "Makefile").read_text(encoding="utf-8")
+    m = re.search(rf"^{re.escape(name)}:.*\n((?:\t.*\n|\n)*)", text, re.M)
+    assert m, name
+    return m.group(0)
+
+
+def test_make_observability_creates_the_token_secret_first():
+    assert re.match(r"observability:\s*webhook-secret\b", _target("observability"))
+    recipe = _target("webhook-secret")
+    assert "agent.dotenv get OPSPILOT_WEBHOOK_TOKEN" in recipe
+    assert "create secret generic $(WEBHOOK_SECRET) --from-file=token=/dev/stdin" in recipe  # not on the argv
+    assert re.search(rf"^WEBHOOK_SECRET\s*:=\s*{WEBHOOK_SECRET}$", (ROOT / "Makefile").read_text(encoding="utf-8"), re.M)
+    assert "--dry-run=client -o yaml" in recipe and "apply -f -" in recipe and "exit 1" in recipe
+
+
+def test_make_agent_listens_where_kind_can_reach_it():
+    recipe = _target("agent")
+    assert "--host" in recipe and "AGENT_WEBHOOK_HOST" in recipe
+
+
+def test_terraform_creates_the_same_token_secret_before_the_chart():
+    main = (ROOT / "deploy" / "terraform" / "main.tf").read_text(encoding="utf-8")
+    block = re.search(r'resource "kubernetes_secret" "webhook_token" \{.*?\n\}', main, re.S).group(0)
+    assert f'name      = "{WEBHOOK_SECRET}"' in block and "observability" in block
+    assert "token = var.webhook_token" in block
+    kps = re.search(r'resource "helm_release" "kube_prometheus_stack" \{.*?\n\}', main, re.S).group(0)
+    assert "kubernetes_secret.webhook_token" in kps
+    variables = (ROOT / "deploy" / "terraform" / "variables.tf").read_text(encoding="utf-8")
+    var = re.search(r'variable "webhook_token" \{.*?\n\}', variables, re.S).group(0)
+    assert "sensitive   = true" in var and "default" not in var
+
+
+def test_env_example_documents_the_token_without_a_value():
+    text = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert re.search(r"^OPSPILOT_WEBHOOK_TOKEN=$", text, re.M)
+    assert 'python -c "import secrets; print(secrets.token_urlsafe(32))"' in text
