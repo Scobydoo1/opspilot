@@ -10,7 +10,7 @@ from gateway_svc.settings import Settings
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
-    for k in ("CHAOS_LATENCY_MS", "CHAOS_ERROR_RATE", "CHAOS_MEMORY_MB_PER_MIN",
+    for k in ("PROCESSING_DELAY_MS", "CHAOS_ERROR_RATE", "CACHE_GROWTH_MB_PER_MIN",
               "APP_VARIANT", "OTEL_EXPORTER_OTLP_ENDPOINT", "ORDERS_URL"):
         monkeypatch.delenv(k, raising=False)
 

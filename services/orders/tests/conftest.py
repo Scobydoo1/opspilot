@@ -12,7 +12,7 @@ MEM_URL = "sqlite+pysqlite:///:memory:"
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
-    for k in ("CHAOS_LATENCY_MS", "CHAOS_ERROR_RATE", "CHAOS_MEMORY_MB_PER_MIN", "APP_VARIANT",
+    for k in ("PROCESSING_DELAY_MS", "CHAOS_ERROR_RATE", "CACHE_GROWTH_MB_PER_MIN", "APP_VARIANT",
               "OTEL_EXPORTER_OTLP_ENDPOINT", "PAYMENTS_URL", "DATABASE_URL", "DB_STARTUP_TIMEOUT_S"):
         monkeypatch.delenv(k, raising=False)
 

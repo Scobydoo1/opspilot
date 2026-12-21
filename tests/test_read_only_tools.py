@@ -33,7 +33,7 @@ def test_tool_names(tools):
 
 def test_outputs_are_bounded(tools, sim_store, monkeypatch):
     monkeypatch.setenv("TOOL_MAX_CHARS", "500")
-    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "buggy"})
+    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     out = tools["query_loki"](logql='{app="orders"}', minutes=15)
     assert len(out) <= 500 + 60 and "truncated" in out
 
@@ -59,13 +59,13 @@ def test_get_pods_other_namespace_refused(tools):
 
 
 def test_rollout_history_shows_changes(tools, sim_store):
-    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "buggy"})
+    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     out = tools["rollout_history"](deployment="orders")
-    assert "image dev -> buggy" in out and "REVISION" in out
+    assert "image dev -> 1.1.0" in out and "REVISION" in out
 
 
 def test_prometheus_queries(tools, sim_store):
-    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "buggy"})
+    inject(sim_store, {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     q = ('sum by (service) (rate(http_requests_total{status=~"5.."}[5m])) '
          '/ sum by (service) (rate(http_requests_total[5m]))')
     out = tools["query_prometheus"](promql=q)
@@ -85,7 +85,7 @@ def test_loki_filters(tools, sim_store):
 
 
 def test_traces(tools, sim_store):
-    inject(sim_store, {"op": "set_env", "target": "payments", "env": {"CHAOS_LATENCY_MS": "3000"}})
+    inject(sim_store, {"op": "set_env", "target": "payments", "env": {"PROCESSING_DELAY_MS": "3000"}})
     slow = tools["find_slow_traces"](service="gateway", min_duration_ms=1000, limit=3)
     assert "payments" in slow
     trace_id = observe.find_slow_traces(sim_store.load(), "gateway")[0].trace_id
@@ -109,9 +109,10 @@ def test_mcp_server_lists_all_tools(backend, approval_key):
     assert asyncio.run(names()) == set(READ_ONLY_NAMES) | {"restart", "rollback", "scale"}
 
 
-def test_no_data_hint_does_not_name_the_chaos_metric(tools, sim_store):
+def test_no_data_hint_lists_only_neutral_metric_names(tools, sim_store):
     hint = tools["query_prometheus"](promql="node_load1")
-    assert "no data" in hint and "http_requests_total" in hint
+    assert "no data" in hint and "http_requests_total" in hint and "app_cache_bytes" in hint
     assert "chaos" not in hint
-    out = tools["query_prometheus"](promql="chaos_memory_allocated_bytes")  # still answered, just not advertised
+    out = tools["query_prometheus"](promql="app_cache_bytes")
     assert "no data" not in out and 'service="orders"' in out
+    assert "no data" in tools["query_prometheus"](promql="chaos_memory_allocated_bytes")  # old name is gone

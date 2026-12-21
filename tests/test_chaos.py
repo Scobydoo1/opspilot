@@ -100,9 +100,9 @@ class FakeRunner:
 
 def test_set_image_keeps_live_repository():
     runner = FakeRunner()
-    KubectlExecutor(runner=runner).apply({"op": "set_image", "target": "orders", "tag": "buggy"})
+    KubectlExecutor(runner=runner).apply({"op": "set_image", "target": "orders", "tag": "1.1.0"})
     argv = runner.calls[-1][0]
-    assert argv[-3:] == ["image", "deployment/orders", "orders=ghcr.io/me/opspilot-orders:buggy"]
+    assert argv[-3:] == ["image", "deployment/orders", "orders=ghcr.io/me/opspilot-orders:1.1.0"]
 
 
 def test_threshold_rewrite_replaces_trailing_number():

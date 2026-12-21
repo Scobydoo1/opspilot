@@ -13,9 +13,9 @@ ALERT = {"version": "4", "groupKey": "g1", "status": "firing", "receiver": "opsp
                      "annotations": {"summary": "5xx ratio on orders is 0.87"},
                      "startsAt": "2026-12-21T10:00:00Z"}]}
 
-SUBMIT = {"summary": "orders rollout to :buggy raises KeyError", "confidence": 0.9,
+SUBMIT = {"summary": "orders rollout to :1.1.0 raises KeyError", "confidence": 0.9,
           "causes": [{"category": "bad_deploy", "component": "orders", "explanation": "new image fails"}],
-          "evidence": ["rollout_history: image dev -> buggy", "KeyError: 'currency'"],
+          "evidence": ["rollout_history: image dev -> 1.1.0", "KeyError: 'currency'"],
           "proposed_actions": [{"tool": "rollback", "deployment": "orders", "revision": 1, "replicas": None,
                                 "reason": "revision 1 was healthy"}],
           "escalate": False, "escalation_reason": ""}

@@ -34,7 +34,9 @@ def test_metrics_exposed(make_client):
     assert 'http_requests_total{method="POST",path="/orders",service="orders",status="201"}' in text
     assert "http_request_duration_seconds_bucket" in text
     assert 'db_connection_errors_total{service="orders"}' in text
-    assert 'chaos_memory_allocated_bytes{service="orders"}' in text
+    assert 'app_cache_bytes{service="orders"}' in text
+    assert "# HELP app_cache_bytes Bytes held by the in-process cache" in text
+    assert "chaos" not in text.lower()  # metric names and HELP text must not name the fault
 
 
 def test_post_order_inserts_and_approves(make_client):

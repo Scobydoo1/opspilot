@@ -94,7 +94,7 @@ def test_format_diagnosis_strips_control_characters():
 
 
 TWO_ACTIONS = [[{"type": "tool_use", "name": "submit_diagnosis", "input": {
-    "summary": "bad orders rollout", "confidence": 0.8, "evidence": ["image dev -> buggy"],
+    "summary": "bad orders rollout", "confidence": 0.8, "evidence": ["image dev -> 1.1.0"],
     "causes": [{"category": "bad_deploy", "component": "orders", "explanation": "revision 2 fails"}],
     "proposed_actions": [
         {"tool": "rollback", "deployment": "orders", "revision": 1, "replicas": None, "reason": "rev 1 was fine"},

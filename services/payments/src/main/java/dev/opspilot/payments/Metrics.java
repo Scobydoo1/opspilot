@@ -44,7 +44,8 @@ public class Metrics {
         dbErrors.increment();
     }
 
-    public void registerMemoryGauge(Supplier<Number> bytes) {
-        Gauge.builder("chaos.memory.allocated.bytes", bytes).tag("service", SERVICE).register(registry);
+    public void registerCacheGauge(Supplier<Number> bytes) {
+        Gauge.builder("app.cache.bytes", bytes).description("Bytes held by the in-process cache")
+                .tag("service", SERVICE).register(registry);
     }
 }

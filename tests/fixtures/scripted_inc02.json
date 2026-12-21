@@ -12,9 +12,9 @@
   ],
   [
     {"type": "tool_use", "name": "submit_diagnosis", "input": {
-      "summary": "orders was rolled out to image tag buggy, which raises KeyError 'currency' on every order; gateway errors are a symptom.",
-      "causes": [{"category": "bad_deploy", "component": "orders", "explanation": "revision 2 (image :buggy) fails after the payment call with KeyError: 'currency'"}],
-      "evidence": ["rollout_history orders: revision 2 image dev -> buggy", "orders log: \"error\": \"KeyError: 'currency'\"", "HighErrorRate on orders and gateway"],
+      "summary": "orders was rolled out to image tag 1.1.0, which raises KeyError 'currency' on every order; gateway errors are a symptom.",
+      "causes": [{"category": "bad_deploy", "component": "orders", "explanation": "revision 2 (image :1.1.0) fails after the payment call with KeyError: 'currency'"}],
+      "evidence": ["rollout_history orders: revision 2 image dev -> 1.1.0", "orders log: \"error\": \"KeyError: 'currency'\"", "HighErrorRate on orders and gateway"],
       "confidence": 0.9,
       "proposed_actions": [{"tool": "rollback", "deployment": "orders", "revision": 1, "replicas": null, "reason": "revision 1 (image :dev) served without errors"}],
       "escalate": false,

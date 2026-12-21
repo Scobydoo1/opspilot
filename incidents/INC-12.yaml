@@ -2,7 +2,7 @@
 id: INC-12
 family: INC-12
 title: 'Two faults: bad orders deploy and slow payments'
-description: 'INC-02 and INC-06 at the same time: orders returns 500 after a buggy rollout and payments is 3 s slow.
+description: 'INC-02 and INC-06 at the same time: orders returns 500 after a bad rollout and payments is 3 s slow.
   Both causes must be found.'
 injection: INC-02 + INC-06
 expected_causes:

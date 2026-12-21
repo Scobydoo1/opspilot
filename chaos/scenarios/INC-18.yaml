@@ -1,7 +1,7 @@
 id: INC-18
 title: Memory leak in gateway
 inject:
-  - {op: set_env, target: gateway, env: {CHAOS_MEMORY_MB_PER_MIN: '120'}}
+  - {op: set_env, target: gateway, env: {CACHE_GROWTH_MB_PER_MIN: '120'}}
 restore:
-  - {op: set_env, target: gateway, env: {CHAOS_MEMORY_MB_PER_MIN: null}}
+  - {op: set_env, target: gateway, env: {CACHE_GROWTH_MB_PER_MIN: null}}
 expected_alerts: [OOMKilled]

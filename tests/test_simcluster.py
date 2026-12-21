@@ -49,13 +49,13 @@ def test_database_down():
 
 
 def test_bad_deploy_raises_error_rate_and_adds_revision():
-    state = run(baseline(), {"op": "set_image", "target": "orders", "tag": "buggy"})
+    state = run(baseline(), {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     assert "HighErrorRate" in alert_names(state, service="orders")
     # downstream noise: the gateway returns 502 for every failed order
     assert "HighErrorRate" in alert_names(state, service="gateway")
     assert len(state.workloads["orders"].revisions) == 2
     assert "KeyError: 'currency'" in log_text(state, "orders")
-    assert all(p.image.endswith(":buggy") for p in pods_of(state, "orders"))
+    assert all(p.image.endswith(":1.1.0") for p in pods_of(state, "orders"))
 
 
 def test_wrong_db_host_crashloops_new_pod_but_old_pod_keeps_serving():
@@ -68,7 +68,7 @@ def test_wrong_db_host_crashloops_new_pod_but_old_pod_keeps_serving():
 
 
 def test_memory_leak_gets_oomkilled():
-    state = run(baseline(), {"op": "set_env", "target": "orders", "env": {"CHAOS_MEMORY_MB_PER_MIN": "64"}})
+    state = run(baseline(), {"op": "set_env", "target": "orders", "env": {"CACHE_GROWTH_MB_PER_MIN": "64"}})
     assert "OOMKilled" in alert_names(state)
     pod = pods_of(state, "orders")[0]
     assert pod.last_terminated and pod.last_terminated["reason"] == "OOMKilled"
@@ -89,7 +89,7 @@ def test_cpu_saturation_under_load():
 
 
 def test_slow_payments_shows_in_traces():
-    state = run(baseline(), {"op": "set_env", "target": "payments", "env": {"CHAOS_LATENCY_MS": "3000"}})
+    state = run(baseline(), {"op": "set_env", "target": "payments", "env": {"PROCESSING_DELAY_MS": "3000"}})
     assert "HighLatencyP95" in alert_names(state, service="payments")
     slow = observe.find_slow_traces(state, "gateway", min_duration_ms=1000)
     assert slow
@@ -145,7 +145,7 @@ def test_false_alarm_fires_while_healthy():
 
 
 def test_rollback_restores_previous_template():
-    state = run(baseline(), {"op": "set_image", "target": "orders", "tag": "buggy"})
+    state = run(baseline(), {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     apply_op(state, {"op": "rollback", "target": "orders", "revision": 1})
     assert observe.is_healthy(state)
     assert all(p.image.endswith(":dev") for p in pods_of(state, "orders"))
@@ -165,16 +165,16 @@ def test_scale_changes_pod_count():
 
 def test_store_roundtrip_and_reset(sim_store):
     with sim_store.mutate() as state:
-        apply_op(state, {"op": "set_image", "target": "orders", "tag": "buggy"})
+        apply_op(state, {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     loaded = sim_store.load()
-    assert loaded.workloads["orders"].image_tag == "buggy"
+    assert loaded.workloads["orders"].image_tag == "1.1.0"
     assert spec_view(loaded) != spec_view(baseline())
     sim_store.reset()
     assert spec_view(sim_store.load()) == spec_view(baseline())
 
 
 def test_logs_filter_and_limit():
-    state = run(baseline(), {"op": "set_image", "target": "orders", "tag": "buggy"})
+    state = run(baseline(), {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     lines = observe.logs(state, "orders", contains="KeyError", limit=5)
     assert 0 < len(lines) <= 5
     assert all("KeyError" in line.line for line in lines)
@@ -183,8 +183,8 @@ def test_logs_filter_and_limit():
 def test_two_faults_show_two_signals():
     state = run(
         baseline(),
-        {"op": "set_image", "target": "orders", "tag": "buggy"},
-        {"op": "set_env", "target": "payments", "env": {"CHAOS_LATENCY_MS": "3000"}},
+        {"op": "set_image", "target": "orders", "tag": "1.1.0"},
+        {"op": "set_env", "target": "payments", "env": {"PROCESSING_DELAY_MS": "3000"}},
     )
     assert "HighErrorRate" in alert_names(state, service="orders")
     assert "HighLatencyP95" in alert_names(state, service="payments")

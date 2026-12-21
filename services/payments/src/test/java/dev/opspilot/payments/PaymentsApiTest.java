@@ -94,10 +94,12 @@ class PaymentsApiTest {
                 .contains("http_requests_total{")
                 .contains("http_request_duration_seconds_bucket{")
                 .contains("db_connection_errors_total{service=\"payments\"")
-                .contains("chaos_memory_allocated_bytes{service=\"payments\"")
+                .contains("app_cache_bytes{service=\"payments\"")
+                .contains("# HELP app_cache_bytes Bytes held by the in-process cache")
                 .contains("path=\"/payments\"")
                 .contains("le=\"0.005\"")
                 .contains("le=\"10.0\"");
+        assertThat(text.toLowerCase()).doesNotContain("chaos"); // metric names and HELP must not name the fault
     }
 
     @Test

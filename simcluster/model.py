@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field
 
 from simcluster.ops import DB_CLIENTS, _cpu, db_target_ok, db_up, start_problem
-from simcluster.state import APP_NAMES, SimState, Workload
+from simcluster.state import APP_NAMES, BUGGY_IMAGE_TAG, SimState, Workload
 
 TRAFFICGEN_RPS = 2.0
 LIVENESS_RPS = 0.1  # per pod, period 10 s
@@ -116,11 +116,11 @@ def _env_float(env: dict, key: str) -> float:
 
 
 def is_buggy(template: dict) -> bool:
-    return template["image_tag"] == "buggy" or template["env"].get("APP_VARIANT") == "buggy"
+    return template["image_tag"] == BUGGY_IMAGE_TAG or template["env"].get("APP_VARIANT") == "buggy"
 
 
 def leaks(template: dict) -> bool:
-    return _env_float(template["env"], "CHAOS_MEMORY_MB_PER_MIN") > 0
+    return _env_float(template["env"], "CACHE_GROWTH_MB_PER_MIN") > 0
 
 
 def _revision_of(w: Workload, template: dict) -> int:
@@ -301,7 +301,7 @@ def analyze(state: SimState) -> Analysis:
         limit = _cpu(wl.active["cpu_limit"])
         n_ready = max(1, ready_count[name])
         cores, throttle, factor = _cpu_curve(business[name] / n_ready, CPU_PER_REQUEST[name], limit, IDLE_CPU[name])
-        added = _env_float(wl.active["env"], "CHAOS_LATENCY_MS")
+        added = _env_float(wl.active["env"], "PROCESSING_DELAY_MS")
         own = BASE_P95_S[name] * factor + added / 1000
         flows[name].latency_ms_added = added
         flows[name].cpu_factor = factor

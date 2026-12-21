@@ -15,6 +15,9 @@ APP_NAMES = ("gateway", "orders", "payments")
 WORKLOAD_NAMES = APP_NAMES + ("postgres",)
 SECRET_NAME = "db-credentials"
 DEFAULT_STATE_PATH = ".sim/state.json"
+# Tag of the images built with APP_VARIANT=buggy (a release that has a bug).
+# A version-like tag, so the rollout history does not name the fault.
+BUGGY_IMAGE_TAG = "1.1.0"
 
 # Alert thresholds the PrometheusRule uses unless chaos overrides them.
 DEFAULT_THRESHOLDS = {"HighErrorRate": 0.05, "HighLatencyP95": 1.0}

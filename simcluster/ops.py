@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import time
 
-from simcluster.state import SECRET_NAME, SimState, Workload
+from simcluster.state import BUGGY_IMAGE_TAG, SECRET_NAME, SimState, Workload
 
 # Image tags that exist in the registry (anything else gives ImagePullBackOff).
-EXTRA_TAGS = {"buggy"}
+EXTRA_TAGS = {BUGGY_IMAGE_TAG}
 POSTGRES_TAGS = {"16"}
 SECRET_USERS = {SECRET_NAME: ("orders", "payments", "postgres")}
 DB_CLIENTS = ("orders", "payments")

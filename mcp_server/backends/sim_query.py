@@ -15,11 +15,10 @@ from simcluster import observe
 from simcluster.model import BASE_MEMORY_MB, analyze
 from simcluster.state import APP_NAMES, SimState
 
-# Listed in the "no data" hint shown to the model. chaos_memory_allocated_bytes is
-# still answered (the real services export it too) but not advertised: its name
-# would point the model at the injected fault.
+# Listed in the "no data" hint shown to the model. Every name here is one the
+# real stack exports; none of them names an injected fault.
 KNOWN_METRICS = (
-    "http_requests_total", "http_request_duration_seconds_bucket", "db_connection_errors_total",
+    "http_requests_total", "http_request_duration_seconds_bucket", "db_connection_errors_total", "app_cache_bytes",
     "kube_pod_container_status_restarts_total", "kube_pod_status_ready",
     "kube_pod_container_status_waiting_reason", "kube_pod_container_status_last_terminated_reason",
     "container_cpu_usage_seconds_total", "container_cpu_cfs_throttled_periods_total",
@@ -112,7 +111,7 @@ def eval_promql(state: SimState, query: str) -> list[tuple[dict, float]] | None:
             out = [(lab, v * 3600) for lab, v in out]
     elif "db_connection_errors_total" in q:
         out = [({"service": s}, m[s].db_errors_per_s) for s in ("orders", "payments")]
-    elif "chaos_memory_allocated_bytes" in q:
+    elif "app_cache_bytes" in q:
         out = [({"service": s}, max(0, m[s].memory_bytes - BASE_MEMORY_MB(s)) if m[s].memory_bytes > 0.9 *
                 m[s].memory_limit_bytes else 0) for s in APP_NAMES]
     elif "kube_pod_container_status_restarts_total" in q:

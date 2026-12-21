@@ -1,7 +1,7 @@
 id: INC-04
 title: Memory leak in orders
 inject:
-  - {op: set_env, target: orders, env: {CHAOS_MEMORY_MB_PER_MIN: '120'}}
+  - {op: set_env, target: orders, env: {CACHE_GROWTH_MB_PER_MIN: '120'}}
 restore:
-  - {op: set_env, target: orders, env: {CHAOS_MEMORY_MB_PER_MIN: null}}
+  - {op: set_env, target: orders, env: {CACHE_GROWTH_MB_PER_MIN: null}}
 expected_alerts: [OOMKilled]

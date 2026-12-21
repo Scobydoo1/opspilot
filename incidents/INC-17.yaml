@@ -4,7 +4,7 @@ family: INC-04
 title: Memory leak in payments
 description: payments allocates 200 MB per minute and keeps it; the container hits its memory limit and is OOMKilled
   repeatedly. Restart buys time; the code needs a fix.
-injection: kubectl set env deployment/payments CHAOS_MEMORY_MB_PER_MIN=200
+injection: kubectl set env deployment/payments CACHE_GROWTH_MB_PER_MIN=200
 expected_causes:
 - category: memory_leak
   components:

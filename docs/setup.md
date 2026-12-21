@@ -130,7 +130,7 @@ Optional:
 ```bash
 make venv
 make cluster          # kind cluster "opspilot" from deploy/kind/kind-config.yaml
-make up               # build dev + buggy images, load into kind, create the DB secret, helm upgrade --install
+make up               # build dev + 1.1.0 (bad release) images, load into kind, create the DB secret, helm upgrade --install
 kubectl --context kind-opspilot -n opspilot get pods      # all Running and Ready
 make observability    # kube-prometheus-stack, Loki, Promtail, Tempo in namespace observability
 make up               # again: now adds the ServiceMonitors and alert rules (their CRDs exist now)

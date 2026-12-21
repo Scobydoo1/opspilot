@@ -8,9 +8,9 @@ from mcp_server.backends.k8s import K8sBackend
 
 PODS = {"items": [
     {"metadata": {"name": "orders-abc-1", "creationTimestamp": "2026-12-21T10:00:00Z", "labels": {"app": "orders"}},
-     "spec": {"containers": [{"name": "orders", "image": "opspilot-orders:buggy"}]},
+     "spec": {"containers": [{"name": "orders", "image": "opspilot-orders:1.1.0"}]},
      "status": {"phase": "Running", "containerStatuses": [
-         {"name": "orders", "ready": False, "restartCount": 5, "image": "opspilot-orders:buggy",
+         {"name": "orders", "ready": False, "restartCount": 5, "image": "opspilot-orders:1.1.0",
           "state": {"waiting": {"reason": "CrashLoopBackOff"}},
           "lastState": {"terminated": {"reason": "Error", "exitCode": 1}}}]}},
 ]}

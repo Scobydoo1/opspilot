@@ -1,7 +1,7 @@
 id: INC-17
 title: Memory leak in payments
 inject:
-  - {op: set_env, target: payments, env: {CHAOS_MEMORY_MB_PER_MIN: '200'}}
+  - {op: set_env, target: payments, env: {CACHE_GROWTH_MB_PER_MIN: '200'}}
 restore:
-  - {op: set_env, target: payments, env: {CHAOS_MEMORY_MB_PER_MIN: null}}
+  - {op: set_env, target: payments, env: {CACHE_GROWTH_MB_PER_MIN: null}}
 expected_alerts: [OOMKilled]

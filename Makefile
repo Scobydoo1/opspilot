@@ -42,14 +42,14 @@ cluster-delete: ## delete the kind cluster (asks first)
 	@read -r -p "Delete kind cluster '$(CLUSTER)' and everything in it? [y/N] " ok; [ "$$ok" = "y" ] || { echo aborted; exit 1; }
 	kind delete cluster --name $(CLUSTER)
 
-images: ## build dev and buggy images for the three services
+images: ## build the dev images and the 1.1.0 images (APP_VARIANT=buggy, a release with a bug)
 	@for s in $(SERVICES); do \
 	  docker build -t opspilot-$$s:$(TAG) services/$$s; \
-	  docker build --build-arg APP_VARIANT=buggy -t opspilot-$$s:buggy services/$$s; \
+	  docker build --build-arg APP_VARIANT=buggy -t opspilot-$$s:1.1.0 services/$$s; \
 	done
 
 load: images ## load the images into kind
-	@for s in $(SERVICES); do kind load docker-image --name $(CLUSTER) opspilot-$$s:$(TAG) opspilot-$$s:buggy; done
+	@for s in $(SERVICES); do kind load docker-image --name $(CLUSTER) opspilot-$$s:$(TAG) opspilot-$$s:1.1.0; done
 
 secrets: ## create namespace and Secret db-credentials with random passwords (only if missing)
 	@$(KUBECTL) get namespace $(NS) >/dev/null 2>&1 || $(KUBECTL) create namespace $(NS)

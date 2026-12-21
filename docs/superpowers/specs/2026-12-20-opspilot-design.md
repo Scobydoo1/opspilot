@@ -48,7 +48,7 @@ Every service:
   - `http_request_duration_seconds{service,method,path}` histogram
     (buckets 0.005 … 10 s)
   - `db_connection_errors_total{service}` counter (orders, payments)
-  - `chaos_memory_allocated_bytes{service}` gauge
+  - `app_cache_bytes{service}` gauge (HELP "Bytes held by the in-process cache")
 - Request id: read `X-Request-ID` or generate a uuid4 hex; pass it on every
   downstream call; return it in the response header.
 - Logs: one JSON object per line on stdout with keys `ts` (ISO-8601 UTC),
@@ -63,15 +63,23 @@ Every service:
   `DB_STARTUP_TIMEOUT_S` (default 20 s), then exit with code 1 (gives
   CrashLoopBackOff for a wrong `DB_HOST`/`DB_PORT`).
 - Chaos hooks, all off by default, read from env, applied only to business
-  endpoints (never `/health`, `/ready`, `/metrics`):
-  - `CHAOS_LATENCY_MS` (int, 0): sleep before handling.
+  endpoints (never `/health`, `/ready`, `/metrics`). The env names, the gauge
+  and the image tag were renamed 2026-12-21 so injected faults do not name
+  themselves (they were `CHAOS_LATENCY_MS`, `CHAOS_MEMORY_MB_PER_MIN`,
+  `chaos_memory_allocated_bytes` and tag `buggy`); the agent sees pod specs,
+  rollout diffs, logs and metric names, so none of them may say "chaos" or
+  "buggy" (`CHAOS_ERROR_RATE` keeps its name: no scenario sets it):
+  - `PROCESSING_DELAY_MS` (int, 0): sleep before handling.
   - `CHAOS_ERROR_RATE` (float 0–1, 0): return `500 {"detail":"internal error"}`
     and log an ERROR line.
-  - `CHAOS_MEMORY_MB_PER_MIN` (int, 0): background allocation that is retained.
+  - `CACHE_GROWTH_MB_PER_MIN` (int, 0): background allocation that is retained
+    (reported by `app_cache_bytes`).
   - `APP_VARIANT` (`stable`): `buggy` makes the business endpoint raise a
     realistic unhandled error (`KeyError: 'currency'` in Python,
     `NullPointerException` in Java) → 500. Images built with
-    `--build-arg APP_VARIANT=buggy` and tagged `buggy` (INC-02).
+    `--build-arg APP_VARIANT=buggy` and tagged `1.1.0` (INC-02). The build
+    arg is baked into the image ENV, which the agent's tools do not show
+    (`describe_pod` lists only the pod-template env).
 - OpenTelemetry: enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; service
   name = `OTEL_SERVICE_NAME` (= service). Python: FastAPI + httpx + SQLAlchemy
   instrumentation, OTLP/HTTP. Java: OpenTelemetry Java agent in the image,

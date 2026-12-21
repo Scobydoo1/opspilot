@@ -65,13 +65,13 @@ jobs:
           context: services/${{ matrix.service }}
           push: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
-      - name: Build and push (buggy variant, tag = buggy)
+      - name: Build and push (release with a bug, APP_VARIANT=buggy, tag = 1.1.0)
         uses: docker/build-push-action@v6
         with:
           context: services/${{ matrix.service }}
           push: true
           build-args: APP_VARIANT=buggy
-          tags: ${{ env.IMAGE }}:buggy
+          tags: ${{ env.IMAGE }}:1.1.0
 
   bump-gitops:
     needs: [images]

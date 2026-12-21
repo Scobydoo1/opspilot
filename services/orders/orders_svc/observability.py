@@ -23,7 +23,7 @@ HTTP_REQUESTS = Counter("http_requests_total", "HTTP requests",
                         ["service", "method", "path", "status"], registry=REGISTRY)
 HTTP_DURATION = Histogram("http_request_duration_seconds", "HTTP request duration",
                           ["service", "method", "path"], buckets=BUCKETS, registry=REGISTRY)
-CHAOS_MEMORY = Gauge("chaos_memory_allocated_bytes", "Memory retained by the chaos allocator",
+CHAOS_MEMORY = Gauge("app_cache_bytes", "Bytes held by the in-process cache",
                      ["service"], registry=REGISTRY)
 
 request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)

@@ -3,7 +3,7 @@ id: INC-06
 family: INC-06
 title: payments slowed down by 3000 ms
 description: Every business request to payments waits 3000 ms; traces show payments taking most of the request time.
-injection: kubectl set env deployment/payments CHAOS_LATENCY_MS=3000
+injection: kubectl set env deployment/payments PROCESSING_DELAY_MS=3000
 expected_causes:
 - category: slow_dependency
   components:

@@ -1,7 +1,7 @@
 id: INC-21
 title: orders slowed down by 3000 ms
 inject:
-  - {op: set_env, target: orders, env: {CHAOS_LATENCY_MS: '3000'}}
+  - {op: set_env, target: orders, env: {PROCESSING_DELAY_MS: '3000'}}
 restore:
-  - {op: set_env, target: orders, env: {CHAOS_LATENCY_MS: null}}
+  - {op: set_env, target: orders, env: {PROCESSING_DELAY_MS: null}}
 expected_alerts: [HighLatencyP95]

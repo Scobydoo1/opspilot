@@ -1,6 +1,8 @@
 import json
 import time
 
+from gateway_svc.settings import Settings
+
 
 
 def _lines(out):
@@ -33,6 +35,13 @@ def test_chaos_latency(make_client, orders_ok):
     t = time.perf_counter()
     client.get("/health")
     assert time.perf_counter() - t < 0.15
+
+
+def test_fault_knobs_have_neutral_env_names(monkeypatch):
+    monkeypatch.setenv("PROCESSING_DELAY_MS", "250")
+    monkeypatch.setenv("CACHE_GROWTH_MB_PER_MIN", "30")
+    s = Settings.from_env()
+    assert (s.chaos_latency_ms, s.chaos_memory_mb_per_min) == (250, 30)
 
 
 def test_buggy_variant_keyerror(capsys, make_client, orders_ok):

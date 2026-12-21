@@ -4,7 +4,7 @@ family: INC-02
 title: Bad deploy of payments (image with a bug)
 description: A new payments image that returns 500 on the business endpoint was rolled out; 5xx rise right after
   the rollout.
-injection: kubectl set image deployment/payments payments=opspilot-payments:buggy
+injection: kubectl set image deployment/payments payments=opspilot-payments:1.1.0
 expected_causes:
 - category: bad_deploy
   components:
@@ -12,7 +12,7 @@ expected_causes:
 keywords:
 - rollout
 - revision
-- buggy
+- '1.1.0'
 - 5xx
 agent_should: act
 acceptable_actions:

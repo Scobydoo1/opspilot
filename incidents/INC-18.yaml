@@ -4,7 +4,7 @@ family: INC-04
 title: Memory leak in gateway
 description: gateway allocates 120 MB per minute and keeps it; the container hits its memory limit and is OOMKilled
   repeatedly. Restart buys time; the code needs a fix.
-injection: kubectl set env deployment/gateway CHAOS_MEMORY_MB_PER_MIN=120
+injection: kubectl set env deployment/gateway CACHE_GROWTH_MB_PER_MIN=120
 expected_causes:
 - category: memory_leak
   components:

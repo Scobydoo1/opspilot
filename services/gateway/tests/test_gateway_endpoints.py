@@ -41,7 +41,9 @@ def test_metrics_exposed(make_client, orders_ok):
     assert 'http_requests_total{method="POST",path="/orders",service="gateway",status="201"}' in text
     assert "http_request_duration_seconds_bucket" in text
     assert 'le="0.005"' in text and 'le="10.0"' in text
-    assert 'chaos_memory_allocated_bytes{service="gateway"}' in text
+    assert 'app_cache_bytes{service="gateway"}' in text
+    assert "# HELP app_cache_bytes Bytes held by the in-process cache" in text
+    assert "chaos" not in text.lower()  # metric names and HELP text must not name the fault
 
 
 def test_post_order_happy_path_and_request_id_forwarded(make_client, orders_ok):

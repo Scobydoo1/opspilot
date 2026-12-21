@@ -32,7 +32,7 @@ def test_refuses_without_or_with_bad_token(actions, sim_store, name, args):
 
 def test_rollback_with_valid_token(actions, sim_store, approval_key):
     with sim_store.mutate() as state:
-        apply_op(state, {"op": "set_image", "target": "orders", "tag": "buggy"})
+        apply_op(state, {"op": "set_image", "target": "orders", "tag": "1.1.0"})
     args = {"deployment": "orders", "revision": 1}
     out = actions["rollback"](**args, approval_token=mint("rollback", args, approval_key))
     assert "rolled back" in out
