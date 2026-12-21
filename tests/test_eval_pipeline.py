@@ -40,16 +40,38 @@ def test_eval_never_acts(sim_store, approval_key, tmp_path):
         assert json.loads(log.read_text(encoding="utf-8"))["actions"] == []
 
 
+README_TEXT = "# x\n\n<!-- EVAL:START -->\nold\n<!-- EVAL:END -->\n\nrest\n"
+
+
 def test_report_table_and_readme(sim_store, approval_key, tmp_path):
     d = run(tmp_path)
     table = report.render_table(d / "results.csv")
     assert "backend: sim" in table and "scripted" in table and "| INC-02 |" in table
+    csv_path = write_csv(tmp_path / "results.csv", SMALL, model="claude-haiku-5-5")  # a model run
     readme = tmp_path / "README.md"
-    readme.write_text("# x\n\n<!-- EVAL:START -->\nold\n<!-- EVAL:END -->\n\nrest\n", encoding="utf-8")
-    report.update_readme(d / "results.csv", readme)
+    readme.write_text(README_TEXT, encoding="utf-8")
+    report.update_readme(csv_path, readme)
     text = readme.read_text(encoding="utf-8")
     assert "old" not in text and "backend: sim" in text and text.endswith("rest\n")
     assert str(Path("results.csv")) in text or "results.csv" in text
+
+
+def test_readme_update_refuses_scripted_runs(sim_store, approval_key, tmp_path, capsys):
+    d = run(tmp_path)  # --scripted: rows and meta.json say model "scripted"
+    readme = tmp_path / "README.md"
+    readme.write_text(README_TEXT, encoding="utf-8")
+    with pytest.raises(report.NotAModelResult, match="scripted"):
+        report.update_readme(d / "results.csv", readme)
+    assert report.main([str(d / "results.csv"), "--readme", str(readme)]) != 0
+    assert "scripted" in capsys.readouterr().err
+    assert readme.read_text(encoding="utf-8") == README_TEXT
+    # meta.json alone is enough to refuse, whatever the rows say
+    other = tmp_path / "relabelled"
+    other.mkdir()
+    write_csv(other / "results.csv", SMALL, model="claude-haiku-5-5")
+    (other / "meta.json").write_text(json.dumps({"backend": "sim", "model": "scripted"}), encoding="utf-8")
+    with pytest.raises(report.NotAModelResult):
+        report.update_readme(other / "results.csv", readme)
 
 
 def test_cv_line_cites_sources(sim_store, approval_key, tmp_path, capsys):

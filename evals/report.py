@@ -17,6 +17,10 @@ from pathlib import Path
 START, END = "<!-- EVAL:START -->", "<!-- EVAL:END -->"
 
 
+class NotAModelResult(ValueError):
+    """The results come from the scripted LLM (a pipeline test), not from a model."""
+
+
 def rel(path: str | Path) -> str:
     try:
         return Path(os.path.relpath(Path(path).resolve(), Path.cwd())).as_posix()
@@ -150,7 +154,19 @@ def render_k6(summary_path: str | Path) -> str:
             f"failed {100 * failed.get('rate', 0):.2f}% (source: `{rel(summary_path)}`).")
 
 
+def check_model_result(csv_path: str | Path) -> None:
+    """Refuse results that are not from a model: no rows, a scripted run per
+    meta.json, or every row's model is "scripted"."""
+    rows, meta = read_rows(csv_path), read_meta(csv_path)
+    if not rows:
+        raise NotAModelResult(f"{rel(csv_path)} has no rows")
+    if meta.get("model") == "scripted" or all(r.get("model") == "scripted" for r in rows):
+        raise NotAModelResult(f"{rel(csv_path)} comes from a scripted run (canned replies, a pipeline test), "
+                              "not from a model; the README only shows model results")
+
+
 def update_readme(csv_path: str | Path, readme: str | Path, k6_summary: str | Path | None = None) -> None:
+    check_model_result(csv_path)
     readme = Path(readme)
     text = readme.read_text(encoding="utf-8")
     if START not in text or END not in text:
@@ -167,7 +183,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--k6-summary")
     args = parser.parse_args(argv)
     if args.readme:
-        update_readme(args.csv, args.readme, args.k6_summary)
+        try:
+            update_readme(args.csv, args.readme, args.k6_summary)
+        except NotAModelResult as exc:
+            print(f"refusing to update {args.readme}: {exc}", file=sys.stderr)
+            return 2
         print(f"updated {args.readme}")
     else:
         print(render_table(args.csv))
