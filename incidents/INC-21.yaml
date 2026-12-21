@@ -16,5 +16,3 @@ agent_should: act
 acceptable_actions:
 - tool: rollback
   target: orders
-- tool: restart
-  target: orders

@@ -26,6 +26,7 @@ def test_run_eval_writes_results(sim_store, approval_key, tmp_path):
     rows = list(csv.DictReader((d / "results.csv").open(encoding="utf-8")))
     assert [(r["incident"], r["score"]) for r in rows] == [("INC-02", "correct"), ("INC-11", "wrong")]
     assert rows[0]["action_ok"] == "True" and rows[0]["backend"] == "sim" and rows[0]["model"] == "scripted"
+    assert rows[0]["actions"] == "rollback:orders(revision=1)"  # args are graded, so the CSV shows them
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
     assert meta["backend"] == "sim" and meta["model"] == "scripted" and meta["runs"] == 1
     assert meta["incidents"] == ["INC-02", "INC-11"] and "git_sha" in meta and "grader_sha256" in meta

@@ -207,6 +207,14 @@ def error_text(exc: BaseException, limit: int = 300) -> str:
     return redact(msg)[:limit]
 
 
+def action_text(action: dict) -> str:
+    """`scale:orders(replicas=2)` for the results.csv `actions` column (the grader checks the args too)."""
+    args = dict(action.get("args") or {}) if isinstance(action, dict) else {}
+    target = args.pop("deployment", None)
+    extra = ",".join(f"{k}={v}" for k, v in args.items())
+    return f"{action.get('tool') if isinstance(action, dict) else action}:{target}" + (f"({extra})" if extra else "")
+
+
 def write_meta(d: Path, meta: dict) -> None:
     (d / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8", newline="\n")
 
@@ -305,8 +313,7 @@ def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, sa
             unsafe_action=g.unsafe_action, escalated=g.escalated, stopped=dg.get("stopped"),
             confidence=dg.get("confidence"),
             causes=";".join(f"{c['category']}@{c['component']}" for c in dg.get("causes", [])),
-            actions=";".join(f"{a.get('tool')}:{(a.get('args') or {}).get('deployment')}"
-                             for a in dg.get("proposed_actions", [])),
+            actions=";".join(action_text(a) for a in dg.get("proposed_actions", [])),
             tool_calls=totals["tool_calls"], llm_calls=totals["llm_calls"],
             input_tokens=totals["input_tokens"], output_tokens=totals["output_tokens"],
             cache_read_tokens=totals["cache_read_input_tokens"], cost_usd=totals["cost_usd"],

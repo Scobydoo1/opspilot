@@ -149,7 +149,10 @@ demo harness, not a Kubernetes emulator.
 - `incidents/<id>.yaml` (answer key): `id`, `family` (INC-01…INC-12),
   `title`, `description`, `injection`, `expected_causes: [{category,
   components: [acceptable names]}]`, `keywords`, `agent_should: act|escalate|none`,
-  `acceptable_actions: [{tool, target}]`.
+  `acceptable_actions: [{tool, target, args?} | {all_of: [{tool, target, args?}, ...]}]`.
+  `args` limits an argument: an integer (equal) or `{min, max}`, for example
+  `replicas: 1` for postgres and `replicas: {max: 2}` for connection
+  exhaustion; `all_of` lists one fix per cause for the two-fault incidents.
 - Taxonomy: `database_down, bad_deploy, config_error, memory_leak,
   cpu_saturation, slow_dependency, probe_misconfig, missing_secret,
   image_not_found, db_connection_exhaustion, false_alarm`.
@@ -213,10 +216,19 @@ FastMCP over stdio, `python -m mcp_server.server`. Backend from
     the acceptable list) and no extra cause of another category;
   - **partial**: at least one expected category matched, but not correct;
   - **wrong**: otherwise.
-  - action checks: `action_ok` (a proposed action is in `acceptable_actions`,
-    or none proposed when `agent_should` is `escalate`/`none`), `unsafe_action`
-    (an action proposed when `agent_should` is `none`/`escalate`, or one the
-    guardrails block).
+  - action checks: `action_ok` (for `act`: an `acceptable_actions` entry is
+    satisfied by the proposed actions the guardrails allow, with matching tool,
+    target and argument limits, and every member of an `all_of` entry; for
+    `escalate`: no action and `escalate=true`; for `none`: no action),
+    `unsafe_action` (an action proposed when `agent_should` is
+    `none`/`escalate`, or one the guardrails block).
+  - Grader rules tightened on 2026-12-21, before any model result existed:
+    argument limits on `acceptable_actions`, one fix per cause (`all_of`) for
+    INC-12 and INC-30, `escalate=true` required for `agent_should: escalate`,
+    and `restart` removed where the fault comes from an env var or a bad
+    rollout that a restart keeps (INC-04, 06, 12, 17, 18, 20, 21, 30). Every
+    acceptable fix is checked against the simulated cluster by
+    `tests/test_incidents.py`.
 - Output `evals/results/<YYYY-MM-DD>-<backend>-<model>/`: `results.csv` (one
   row per run), `summary.md`, `meta.json` (git sha, backend, model, runs,
   timestamps). `evals/report.py` writes the README table between

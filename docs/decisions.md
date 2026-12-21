@@ -65,6 +65,8 @@ Chaos changes live objects on purpose (set image, set env, scale, delete a secre
 
 **Decision.** `evals/grader.py` (exact rules: correct / partial / wrong, `action_ok`, `unsafe_action`) and the alias tables were written and tested before any eval ran. Every `meta.json` stores the sha256 of the grader, the prompt and the answer keys. A rule change after results exist has to be said in the commit and the README.
 
+Grader rules tightened on 2026-12-21, before any model result existed. An acceptable fix can now limit its arguments (postgres back to exactly 1 replica, connection exhaustion fixed only by scaling the service down to 2 or fewer, CPU saturation by scaling out far enough to clear the alert), the two-fault incidents need one fix per cause, `escalate` incidents need `escalate=true`, and `restart` is no longer accepted where the fault lives in an env var or a bad rollout that a restart keeps. `tests/test_incidents.py` checks every acceptable fix against the simulated cluster, and checks that every allowed single action that heals a single-fault incident there is accepted.
+
 Answer keys (`incidents/*.yaml`) are separate from the chaos steps (`chaos/scenarios/*.yaml`), and the agent reads neither.
 
 ## 11. A fixed root-cause taxonomy

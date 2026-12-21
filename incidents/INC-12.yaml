@@ -19,9 +19,8 @@ keywords:
 - payments
 agent_should: act
 acceptable_actions:
-- tool: rollback
-  target: orders
-- tool: rollback
-  target: payments
-- tool: restart
-  target: payments
+- all_of:
+  - tool: rollback
+    target: orders
+  - tool: rollback
+    target: payments

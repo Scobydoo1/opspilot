@@ -19,3 +19,6 @@ agent_should: act
 acceptable_actions:
 - tool: scale
   target: orders
+  args:
+    replicas:
+      max: 2

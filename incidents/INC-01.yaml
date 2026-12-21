@@ -17,3 +17,5 @@ agent_should: act
 acceptable_actions:
 - tool: scale
   target: postgres
+  args:
+    replicas: 1

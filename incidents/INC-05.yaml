@@ -3,7 +3,8 @@ id: INC-05
 family: INC-05
 title: CPU saturation on orders under load
 description: orders runs with a 50m CPU limit while k6 sends 40 rps; CPU throttling pushes p95 latency up. Scaling
-  out (or restoring the limit) fixes it.
+  out to 5 replicas (the count at which the simulated cluster clears the alert) or rolling back the limit
+  fixes it.
 injection: kubectl set resources deployment/orders --limits=cpu=50m; k6 at 40 rps
 expected_causes:
 - category: cpu_saturation
@@ -18,5 +19,8 @@ agent_should: act
 acceptable_actions:
 - tool: scale
   target: orders
+  args:
+    replicas:
+      min: 5
 - tool: rollback
   target: orders
