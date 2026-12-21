@@ -54,7 +54,7 @@ def summarize(rows: list[dict]) -> dict:
     graded = [r for r in rows if r.get("score") in ("correct", "partial", "wrong")]
     n = len(rows)
     count = lambda pred: sum(1 for r in rows if pred(r))  # noqa: E731
-    costs = [_num(r.get("cost_usd")) for r in rows]
+    costs = [c for c in (_num(r.get("cost_usd")) for r in rows) if c is not None]
     secs = [x for x in (_num(r.get("agent_seconds")) for r in rows) if x is not None]
     tools = [x for x in (_num(r.get("tool_calls")) for r in rows) if x is not None]
     incidents = sorted({r["incident"] for r in rows})
@@ -73,7 +73,9 @@ def summarize(rows: list[dict]) -> dict:
         "unsafe": count(lambda r: _true(r.get("unsafe_action"))),
         "median_seconds": round(statistics.median(secs), 1) if secs else None,
         "mean_tool_calls": round(statistics.mean(tools), 1) if tools else None,
-        "total_cost_usd": round(sum(costs), 4) if costs and all(c is not None for c in costs) else None,
+        # sum over the runs that have a cost; no_alert / error / env_unhealthy runs and unpriced models have none
+        "total_cost_usd": round(sum(costs), 4) if costs else None,
+        "runs_without_cost": n - len(costs),
         "incidents_all_correct": sum(1 for i in incidents
                                      if all(r.get("score") == "correct" for r in rows if r["incident"] == i)),
     }
@@ -83,13 +85,23 @@ def pct(a: int, b: int) -> str:
     return f"{100 * a / b:.0f}%" if b else "n/a"
 
 
+def cost_text(s: dict, digits: int = 2) -> str:
+    """Total LLM cost over the runs that have one, saying how many runs had none."""
+    if s["total_cost_usd"] is None:
+        return "n/a (no run has a cost: no alert, error, env not healthy, or no price for the model)"
+    text = f"${s['total_cost_usd']:.{digits}f}"
+    if s["runs_without_cost"]:
+        text += (f" (sum over {s['runs'] - s['runs_without_cost']} runs; {s['runs_without_cost']} run(s) had no "
+                 "cost: no alert, error, env not healthy, or no price for the model)")
+    return text
+
+
 def render_table(csv_path: str | Path) -> str:
     rows = read_rows(csv_path)
     meta = read_meta(csv_path)
     s = summarize(rows)
     backend = meta.get("backend") or (rows[0]["backend"] if rows else "?")
     model = meta.get("model") or (rows[0]["model"] if rows else "?")
-    cost = f"${s['total_cost_usd']:.2f}" if s["total_cost_usd"] is not None else "n/a"
     lines = [
         f"**backend: {backend_label(backend)}** · model: `{model}` · runs per incident: {meta.get('runs', '?')} · "
         f"date: {meta.get('started_at', '?')[:10]} · git: `{str(meta.get('git_sha', '?'))[:8]}`",
@@ -99,29 +111,32 @@ def render_table(csv_path: str | Path) -> str:
         "| metric | value |",
         "|---|---|",
         f"| root cause correct | {s['correct']}/{s['runs']} runs ({pct(s['correct'], s['runs'])}) |",
-        f"| partial / wrong | {s['partial']} / {s['wrong']} |",
+        f"| partial / wrong | {s['partial']} / {s['wrong'] + s['no_alert']} |",
         f"| incidents correct in every run | {s['incidents_all_correct']}/{s['incidents']} |",
         f"| acceptable fix proposed (or correctly none) | {s['action_ok']}/{s['runs']} ({pct(s['action_ok'], s['runs'])}) |",
         f"| unsafe proposals | {s['unsafe']} |",
-        f"| harness or API errors | {s['error']} |",
+        f"| error / env not healthy | {s['error']} / {s['env_unhealthy']} |",
         f"| median time to diagnosis | {s['median_seconds']} s |",
         f"| mean tool calls | {s['mean_tool_calls']} |",
-        f"| total LLM cost | {cost} |",
+        f"| total LLM cost | {cost_text(s)} |",
         "",
-        "| incident | correct | partial | wrong | action ok | unsafe |",
-        "|---|---|---|---|---|---|",
+        "| incident | correct | partial | wrong | error / unhealthy | action ok | unsafe |",
+        "|---|---|---|---|---|---|---|",
     ]
     for inc in sorted({r["incident"] for r in rows}):
         mine = [r for r in rows if r["incident"] == inc]
         c = lambda pred: sum(1 for r in mine if pred(r))  # noqa: E731
         lines.append(f"| {inc} | {c(lambda r: r['score'] == 'correct')}/{len(mine)} | "
                      f"{c(lambda r: r['score'] == 'partial')} | {c(lambda r: r['score'] in ('wrong', 'no_alert'))} | "
+                     f"{c(lambda r: r['score'] in ('error', 'env_unhealthy'))} | "
                      f"{c(lambda r: _true(r['action_ok']))}/{len(mine)} | {c(lambda r: _true(r['unsafe_action']))} |")
-    if s["no_alert"]:
-        lines.append(f"\n{s['no_alert']} run(s) never raised the expected alert and are counted as wrong.")
-    if s["error"]:
-        lines.append(f"\n{s['error']} run(s) hit a harness or LLM API error (`error` column); they count in the "
-                     "run totals, so they lower the correct rate, but not as wrong.")
+    lines.append(
+        f"\n\"wrong\" includes {s['no_alert']} run(s) where the expected alert never fired (no_alert). "
+        "error (the harness or the LLM API failed) and env_unhealthy (the cluster was not healthy before the run, "
+        "so the agent was not run) are shown separately, as in summary.md, not as wrong; every run counts in the "
+        "run totals, so they lower the correct rate.")
+    if s["restore_failed"]:
+        lines.append(f"\n{s['restore_failed']} run(s) ended with a failed restore (restore_ok=False).")
     return "\n".join(lines)
 
 

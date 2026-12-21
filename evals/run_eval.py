@@ -36,7 +36,7 @@ from chaos.executor import KubectlExecutor, SimExecutor
 from chaos.scenarios import list_scenarios, load_scenario
 from evals.answer_key import INCIDENT_DIR, load_answer_key
 from evals.grader import grade
-from evals.report import backend_label, pct, rel, summarize
+from evals.report import backend_label, cost_text, pct, rel, summarize
 
 FIELDS = ["incident", "run", "backend", "model", "score", "matched", "action_ok", "unsafe_action", "escalated",
           "stopped", "confidence", "causes", "actions", "tool_calls", "llm_calls", "input_tokens", "output_tokens",
@@ -207,7 +207,6 @@ def write_meta(d: Path, meta: dict) -> None:
 
 def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
     s = summarize(rows)
-    cost = f"${s['total_cost_usd']:.4f}" if s["total_cost_usd"] is not None else "n/a (no prices for this model)"
     warn = ("> These numbers come from the **simulated cluster** (`simcluster/`), not from a real Kubernetes "
             "cluster. They test the agent's reasoning over realistic signals, not the cluster itself.\n"
             if meta["backend"] == "sim" else "")
@@ -234,7 +233,7 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
              f"| restore failed (restore_ok=False) | {s['restore_failed']} |",
              f"| median time to diagnosis | {s['median_seconds']} s |",
              f"| mean tool calls | {s['mean_tool_calls']} |",
-             f"| total LLM cost | {cost} |", "",
+             f"| total LLM cost | {cost_text(s, 4)} |", "",
              "Every run counts in the totals: `error` runs (the harness or the LLM API failed) and "
              "`env_unhealthy` runs (the cluster was not healthy before the run, so the agent was not run) are "
              "not correct and are not counted as wrong; see the `error` column. A failed restore can affect the "

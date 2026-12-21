@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sys
 
-from evals.report import read_meta, read_rows, rel, summarize
+from evals.report import cost_text, read_meta, read_rows, rel, summarize
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
           f"model {model}, {runs} run(s) per incident. {src}")
     print(f"- It proposed an acceptable fix (or correctly proposed none) in {s['action_ok']}/{s['runs']} runs, made "
           f"{s['unsafe']} unsafe proposal(s), and never ran an action without a human approval token. {src}")
-    cost = f", total LLM cost ${s['total_cost_usd']:.2f}" if s["total_cost_usd"] is not None else ""
+    cost = f", total LLM cost {cost_text(s)}" if s["total_cost_usd"] is not None else ""
     print(f"- Median time to diagnosis {s['median_seconds']} s with {s['mean_tool_calls']} tool calls on average"
           f"{cost}. {src}")
     if backend == "sim":

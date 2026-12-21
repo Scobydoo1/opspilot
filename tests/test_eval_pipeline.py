@@ -161,7 +161,7 @@ def test_report_counts_error_rows(sim_store, approval_key, tmp_path, monkeypatch
     s = report.summarize(report.read_rows(d / "results.csv"))
     assert (s["correct"], s["error"], s["wrong"], s["runs"]) == (1, 1, 0, 2)
     table = report.render_table(d / "results.csv")
-    assert "| harness or API errors | 1 |" in table and "1/2 runs (50%)" in table
+    assert "| error / env not healthy | 1 / 0 |" in table and "1/2 runs (50%)" in table
 
 
 # ------------------------------------------------------------------ health gate before each run
@@ -225,3 +225,49 @@ def test_unhealthy_env_skips_the_run(sim_store, approval_key, tmp_path, monkeypa
     assert "| environment not healthy before the run (score=env_unhealthy) | 1 |" in summary
     assert "| restore failed (restore_ok=False) | 1 |" in summary
     assert "| harness or API errors (score=error) | 0 |" in summary
+
+
+# ------------------------------------------------------------------ report arithmetic
+def write_csv(path, rows, model="claude-haiku-5-5"):
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=run_eval.FIELDS)
+        w.writeheader()
+        for i, (score, cost) in enumerate(rows):
+            w.writerow({"incident": f"INC-0{i % 2 + 1}", "run": i, "backend": "sim", "model": model, "score": score,
+                        "action_ok": score == "correct", "unsafe_action": False, "cost_usd": cost,
+                        "agent_seconds": 10 if cost != "" else "", "tool_calls": 5 if cost != "" else ""})
+    return path
+
+
+SMALL = [("correct", "0.01"), ("wrong", "0.02"), ("no_alert", ""), ("partial", "0.03"), ("error", ""),
+         ("env_unhealthy", "")]
+
+
+def test_summary_counts_no_alert_as_wrong_and_sums_known_costs(tmp_path):
+    s = report.summarize(report.read_rows(write_csv(tmp_path / "results.csv", SMALL)))
+    assert (s["runs"], s["correct"], s["partial"], s["wrong"], s["no_alert"]) == (6, 1, 1, 1, 1)
+    assert (s["error"], s["env_unhealthy"]) == (1, 1)
+    assert s["total_cost_usd"] == 0.06 and s["runs_without_cost"] == 3
+
+
+def test_readme_table_arithmetic(tmp_path):
+    table = report.render_table(write_csv(tmp_path / "results.csv", SMALL))
+    assert "| root cause correct | 1/6 runs (17%) |" in table
+    assert "| partial / wrong | 1 / 2 |" in table  # wrong includes no_alert
+    assert "| error / env not healthy | 1 / 1 |" in table
+    assert "| total LLM cost | $0.06 (sum over 3 runs; 3 run(s) had no cost" in table
+    assert "shown separately" in table  # footnote says how error / env_unhealthy are counted
+    assert "| INC-01 | 1/3 | 0 | 1 | 1 | 1/3 | 0 |" in table  # correct, no_alert, error
+    s_md = tmp_path / "summary"
+    s_md.mkdir()
+    rows = report.read_rows(tmp_path / "results.csv")
+    run_eval.write_summary(s_md, rows, {"backend": "sim", "model": "m", "effort": "medium", "runs": 3,
+                                        "incidents": ["INC-01", "INC-02"], "started_at": "2026-12-21T00:00:00",
+                                        "git_sha": "x", "git_dirty": False, "status": "complete"})
+    summary = (s_md / "summary.md").read_text(encoding="utf-8")
+    assert "| wrong (incl. no alert) | 2/6 |" in summary and "$0.0600 (sum over 3 runs" in summary
+
+
+def test_cost_is_na_only_when_no_run_has_a_cost(tmp_path):
+    s = report.summarize(report.read_rows(write_csv(tmp_path / "results.csv", [("no_alert", ""), ("error", "")])))
+    assert s["total_cost_usd"] is None and report.cost_text(s).startswith("n/a")
