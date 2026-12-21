@@ -116,3 +116,13 @@ def test_no_data_hint_lists_only_neutral_metric_names(tools, sim_store):
     out = tools["query_prometheus"](promql="app_cache_bytes")
     assert "no data" not in out and 'service="orders"' in out
     assert "no data" in tools["query_prometheus"](promql="chaos_memory_allocated_bytes")  # old name is gone
+
+
+# ------------------------------------------------------------------ query_loki minutes are clamped (L9)
+@pytest.mark.parametrize("minutes,shown", [(100000, "last 360m"), (0, "last 1m"), (-5, "last 1m"), ("30", "last 30m")])
+def test_loki_minutes_are_clamped(tools, minutes, shown):
+    assert shown in tools["query_loki"](logql='{app="orders"}', minutes=minutes)
+
+
+def test_loki_minutes_must_be_a_number(tools):
+    assert "minutes must be a whole number" in tools["query_loki"](logql='{app="orders"}', minutes="soon")

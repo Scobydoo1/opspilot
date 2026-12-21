@@ -8,6 +8,8 @@ from collections.abc import Callable
 from mcp_server.backends.base import Backend
 from mcp_server.text import truncate
 
+MAX_LOKI_MINUTES = 360  # query_loki look-back is clamped to 1-360 minutes
+
 READ_ONLY_NAMES = ("get_alerts", "get_pods", "describe_pod", "rollout_history", "query_prometheus",
                    "query_loki", "find_slow_traces", "get_trace")
 
@@ -54,8 +56,14 @@ def make_read_only_tools(backend: Backend) -> dict[str, Callable[..., str]]:
     def query_loki(logql: str, minutes: int = 15) -> str:
         """Search logs with a LogQL log query, newest first, e.g. {app="orders"} |= "error"
         or {app="orders"} | json | level="ERROR". Apps: gateway, orders, payments, postgres.
-        Service logs are JSON with request_id, level, msg and error fields. minutes: look-back window."""
-        return _guard(lambda: backend.query_loki(logql, minutes))
+        Service logs are JSON with request_id, level, msg and error fields. minutes: look-back
+        window, 1-360."""
+        try:
+            window = int(minutes)
+        except (TypeError, ValueError):
+            return f"minutes must be a whole number between 1 and {MAX_LOKI_MINUTES}, got {minutes!r}"
+        window = min(max(window, 1), MAX_LOKI_MINUTES)
+        return _guard(lambda: backend.query_loki(logql, window))
 
     def find_slow_traces(service: str, min_duration_ms: int = 1000, limit: int = 5) -> str:
         """Find recent traces (Tempo) that pass through a service and are slower than

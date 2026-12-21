@@ -17,7 +17,8 @@ from mcp_server import text
 from mcp_server.backends.base import ALLOWED_TARGETS, WORKLOAD_KIND, Backend
 
 _NAME = re.compile(r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
-_TRACE_ID = re.compile(r"^[0-9a-fA-F]{16,32}$|^[A-Za-z0-9+/=]{16,44}$")
+# Hex only (what Tempo's HTTP API takes); 1-32 digits because Tempo drops leading zeros.
+_TRACE_ID = re.compile(r"^[0-9a-fA-F]{1,32}$")
 MAX_SLOW_TRACES = 10  # find_slow_traces fetches each returned trace once
 
 
@@ -200,6 +201,17 @@ class K8sBackend(Backend):
                              limit=40, direction="backward")
         except httpx.HTTPError as exc:
             return self._http_error("loki", self.loki_url, exc)
+        if data.get("data", {}).get("resultType") in ("matrix", "vector"):  # a metric query, not log lines
+            samples = []
+            for r in data["data"].get("result") or []:
+                value = r.get("value") or (r.get("values") or [[0, "nan"]])[-1]
+                try:
+                    samples.append((r.get("metric", {}), float(value[1])))
+                except (TypeError, ValueError, IndexError):
+                    continue
+            note = f"last {minutes}m" + (", last value of each series" if data["data"]["resultType"] == "matrix"
+                                         else "")
+            return text.vector_text(logql, samples, note)
         lines = []
         for stream in data.get("data", {}).get("result", []):
             pod = stream.get("stream", {}).get("pod", "?")

@@ -235,3 +235,23 @@ def test_loki_error_text_reaches_the_model():
     b = K8sBackend(runner=Runner(), http=httpx.Client(transport=httpx.MockTransport(fail)), loki_url="http://loki")
     out = b.query_loki("{app=orders}")
     assert out.startswith("error: loki answered HTTP 400") and "unexpected IDENTIFIER" in out
+
+
+# ------------------------------------------------------------------ Loki metric queries, trace ids (L9, S11)
+def test_loki_metric_query_is_shown_as_series():
+    def matrix(request):
+        return httpx.Response(200, json={"status": "success", "data": {"resultType": "matrix", "result": [
+            {"metric": {"app": "orders"}, "values": [[1766311200.0, "0.5"], [1766311260.0, "2.25"]]}]}})
+    b = K8sBackend(runner=Runner(), http=httpx.Client(transport=httpx.MockTransport(matrix)), loki_url="http://loki")
+    out = b.query_loki('sum by (app) (rate({app="orders"} |= "error" [5m]))')
+    assert 'app="orders"' in out and "2.25" in out and "1970" not in out and "last value" in out
+
+
+@pytest.mark.parametrize("trace_id", ["abc/../../api/echo+AAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAA==", "4bf9.2f35"])
+def test_trace_ids_are_hex_only(backend, trace_id):
+    assert backend.get_trace(trace_id).startswith("invalid trace id")
+
+
+def test_tempo_short_hex_ids_are_accepted(backend):
+    # Tempo drops leading zeros from trace ids in search results
+    assert not backend.get_trace("f92f3577b34da6a3ce929d0e0e4736").startswith("invalid")
