@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from mcp_server import text
 from mcp_server.backends.base import ALLOWED_TARGETS, Backend
-from mcp_server.backends.sim_query import KNOWN_METRICS, LogQLError, eval_logql, eval_promql
+from mcp_server.backends.sim_query import KNOWN_METRICS, QueryError, eval_logql, eval_promql
 from simcluster import observe
 from simcluster.observe import MIN_OBSERVED_AGE_S
 from simcluster.model import _suffix
@@ -125,7 +125,10 @@ class SimBackend(Backend):
 
     # -- telemetry ------------------------------------------------------------
     def query_prometheus(self, promql: str) -> str:
-        samples = eval_promql(self._state(), promql)
+        try:
+            samples = eval_promql(self._state(), promql)
+        except QueryError as exc:
+            return f"error: {exc}"
         if samples is None:
             return (f"query: {promql}\nno data (series not found; the simulator knows: "
                     + ", ".join(KNOWN_METRICS) + ")")
@@ -134,7 +137,7 @@ class SimBackend(Backend):
     def query_loki(self, logql: str, minutes: int = 15) -> str:
         try:
             lines = eval_logql(self._state(), logql, minutes=int(minutes))
-        except LogQLError as exc:
+        except QueryError as exc:  # LogQLError included
             return f"error: {exc}"
         if not lines:
             return f"query: {logql} (last {minutes}m)\nno log lines"

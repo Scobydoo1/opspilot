@@ -126,3 +126,22 @@ def test_loki_minutes_are_clamped(tools, minutes, shown):
 
 def test_loki_minutes_must_be_a_number(tools):
     assert "minutes must be a whole number" in tools["query_loki"](logql='{app="orders"}', minutes="soon")
+
+
+# ------------------------------------------------------------------ model-supplied regex on the sim (S7)
+@pytest.mark.parametrize("call", [
+    lambda t: t["query_prometheus"](promql='http_requests_total{service=~"' + "a" * 300 + '"}'),
+    lambda t: t["query_prometheus"](promql='http_requests_total{service=~"(orders"}'),
+    lambda t: t["query_loki"](logql='{app="orders"} |~ "' + "x" * 300 + '"'),
+    lambda t: t["query_loki"](logql='{app="orders"} |~ "[unclosed"'),
+    lambda t: t["query_loki"](logql='{app=~"ord(ers"}'),
+    lambda t: t["query_loki"](logql='{app="orders"} !~ "(bad"'),
+])
+def test_sim_refuses_long_or_invalid_regexes_with_a_clear_line(tools, call):
+    out = call(tools)
+    assert out.startswith("error:") and "regex" in out and "\n" not in out.strip()
+
+
+def test_sim_still_answers_normal_regexes(tools):
+    assert 'service="orders"' in tools["query_prometheus"](promql='sum by (service) (rate(http_requests_total{service=~"ord.*"}[5m]))')
+    assert "no log lines" not in tools["query_loki"](logql='{app=~"orders|gateway"} |~ "request"')

@@ -27,6 +27,32 @@ KNOWN_METRICS = (
 )
 
 _MATCHER = re.compile(r'(\w+)\s*(=~|!~|!=|=)\s*"([^"]*)"')
+MAX_REGEX_CHARS = 200  # model-supplied regexes run in this process: keep them short
+
+
+class QueryError(ValueError):
+    """A query the simulator refuses; the message is shown to the model as "error: ..."."""
+
+
+def _rx(pattern: str) -> re.Pattern:
+    """Compile a regex from the model's query, refusing long or invalid ones."""
+    if len(pattern) > MAX_REGEX_CHARS:
+        raise QueryError(f"regex longer than {MAX_REGEX_CHARS} characters; use a shorter regex")
+    try:
+        return _compiled(pattern)
+    except re.error as exc:
+        raise QueryError(f"invalid regex {pattern!r}: {exc}") from None
+
+
+_CACHE: dict[str, re.Pattern] = {}
+
+
+def _compiled(pattern: str) -> re.Pattern:
+    if pattern not in _CACHE:
+        if len(_CACHE) > 256:
+            _CACHE.clear()
+        _CACHE[pattern] = re.compile(pattern)
+    return _CACHE[pattern]
 
 
 def _matchers(query: str) -> list[tuple[str, str, str]]:
@@ -45,7 +71,8 @@ def _keep(labels: dict, matchers) -> bool:
         if actual is None:
             continue
         ok = {"=": actual == val, "!=": actual != val,
-              "=~": re.fullmatch(val, actual) is not None, "!~": re.fullmatch(val, actual) is None}[op]
+              "=~": op == "=~" and _rx(val).fullmatch(actual) is not None,
+              "!~": op == "!~" and _rx(val).fullmatch(actual) is None}[op]
         if not ok:
             return False
     return True
@@ -127,7 +154,7 @@ def eval_promql(state: SimState, query: str) -> list[tuple[dict, float]] | None:
         reason = re.search(r'reason\s*(=~|=)\s*"([^"]+)"', q)
         for p in pods:
             if p.status in ("CrashLoopBackOff", "ImagePullBackOff", "CreateContainerConfigError"):
-                if reason is None or re.fullmatch(reason.group(2), p.status):
+                if reason is None or _rx(reason.group(2)).fullmatch(p.status):
                     out.append(({"pod": p.name, "container": p.app, "reason": p.status}, 1))
     elif "kube_pod_container_status_last_terminated_reason" in q:
         for p in pods:
@@ -171,7 +198,7 @@ _SELECTOR = re.compile(r"^\s*\{([^}]*)\}(.*)$", re.S)
 _STAGE = re.compile(r'(\|=|!=|\|~|!~)\s*"((?:[^"\\]|\\.)*)"|\|\s*json|\|\s*(\w+)\s*(=~|=|!=)\s*"([^"]*)"')
 
 
-class LogQLError(ValueError):
+class LogQLError(QueryError):
     pass
 
 
@@ -185,8 +212,8 @@ def eval_logql(state: SimState, query: str, minutes: int = 15, limit: int = 40) 
     pod_filter = None
     for key, op, val in _MATCHER.findall(sel.group(1)):
         if key in ("app", "container", "service"):
-            apps = {x for x in apps if (x == val if op == "=" else re.fullmatch(val, x) if op == "=~"
-                                        else x != val if op == "!=" else not re.fullmatch(val, x))}
+            apps = {x for x in apps if (x == val if op == "=" else _rx(val).fullmatch(x) if op == "=~"
+                                        else x != val if op == "!=" else not _rx(val).fullmatch(x))}
         elif key == "pod":
             pod_filter = (op, val)
         elif key == "namespace" and val != "opspilot":
@@ -198,16 +225,20 @@ def eval_logql(state: SimState, query: str, minutes: int = 15, limit: int = 40) 
             {"|=": contains, "!=": excludes, "|~": regexes, "!~": neg_regexes}[m.group(1)].append(text)
         elif m.group(3):
             field_filters.append((m.group(3), m.group(4), m.group(5)))
+    for pattern in regexes + neg_regexes:
+        _rx(pattern)  # refuse long or invalid ones before any matching
+    if regexes:
+        _rx("|".join(regexes))
     lines: list[observe.LogLine] = []
     for app in sorted(apps):
         lines += observe.logs(state, app, contains=contains, limit=1000, since_s=minutes * 60,
                               excludes=excludes, regex="|".join(regexes) if regexes else None)
     for pattern in neg_regexes:
-        lines = [ln for ln in lines if not re.search(pattern, ln.line)]
+        lines = [ln for ln in lines if not _rx(pattern).search(ln.line)]
     if pod_filter:
         op, val = pod_filter
         ops = {"=": lambda n: n == val, "!=": lambda n: n != val,
-               "=~": lambda n: re.fullmatch(val, n) is not None, "!~": lambda n: re.fullmatch(val, n) is None}
+               "=~": lambda n: _rx(val).fullmatch(n) is not None, "!~": lambda n: _rx(val).fullmatch(n) is None}
         lines = [ln for ln in lines if ops[op](ln.pod)]
     for key, op, val in field_filters:
         kept = []
@@ -217,7 +248,7 @@ def eval_logql(state: SimState, query: str, minutes: int = 15, limit: int = 40) 
             except ValueError:
                 continue
             actual = str(rec.get(key, ""))
-            if (op == "=" and actual == val) or (op == "!=" and actual != val) or (op == "=~" and re.fullmatch(val, actual)):
+            if (op == "=" and actual == val) or (op == "!=" and actual != val) or (op == "=~" and _rx(val).fullmatch(actual)):
                 kept.append(ln)
         lines = kept
     lines.sort(key=lambda ln: ln.ts, reverse=True)
