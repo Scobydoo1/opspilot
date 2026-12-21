@@ -22,6 +22,10 @@ spec:
       labels:
         {{- include "opspilot.selectorLabels" $name | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: {{ $name }}
           image: {{ include "opspilot.image" (dict "root" $ "name" $name) | quote }}

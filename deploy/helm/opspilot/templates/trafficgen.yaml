@@ -15,6 +15,10 @@ spec:
       labels:
         {{- include "opspilot.selectorLabels" "trafficgen" | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: trafficgen
           image: {{ .Values.trafficgen.image | quote }}

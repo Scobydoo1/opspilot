@@ -356,3 +356,14 @@ def test_incidents_md_notes_that_inc17_oomkill_is_unconfirmed():
     text = (ROOT / "docs" / "incidents.md").read_text(encoding="utf-8")
     note = next(ln for ln in text.splitlines() if ln.startswith("- INC-17"))
     assert "OOMKilled" in note and "first cluster run" in note
+
+
+# ------------------------------------------------------------------ workload hardening one-liners (S10)
+@pytest.mark.parametrize("template", ["apps.yaml", "postgres.yaml", "trafficgen.yaml"])
+def test_pods_get_no_service_account_token_and_the_default_seccomp_profile(template):
+    text = (CHART / "templates" / template).read_text(encoding="utf-8")
+    pod_specs = re.findall(r"\n  template:\n    metadata:\n(?:      .*\n)+    spec:\n((?:      .*\n){4})", text)
+    assert pod_specs, template
+    for head in pod_specs:
+        assert head == ("      automountServiceAccountToken: false\n      securityContext:\n"
+                        "        seccompProfile:\n          type: RuntimeDefault\n"), head
