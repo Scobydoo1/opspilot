@@ -169,3 +169,69 @@ def test_self_time_counts_overlapping_children_once():
     span, self_ms = most_self_time(spans)
     assert span["span_id"] in ("a", "b") and self_ms == 600.0  # root keeps 1000 - 700 = 300, not 1000 - 1200
     assert most_self_time([]) is None
+
+
+# ------------------------------------------------------------------ query_prometheus result shapes and errors (L4)
+def _prom(handler_fn):
+    return K8sBackend(runner=Runner(), http=httpx.Client(transport=httpx.MockTransport(handler_fn)),
+                      prometheus_url="http://prom")
+
+
+def _answer(result_type, result, status=200):
+    return lambda request: httpx.Response(status, json={"status": "success",
+                                                        "data": {"resultType": result_type, "result": result}})
+
+
+def test_prometheus_says_when_it_cuts_the_series():
+    result = [{"metric": {"pod": f"orders-{i}"}, "value": [1, str(i)]} for i in range(45)]
+    out = _prom(_answer("vector", result)).query_prometheus("up")
+    assert "showing 30 of 45 series" in out
+    assert 'pod="orders-29"' in out and 'pod="orders-30"' not in out
+
+
+def test_prometheus_does_not_mention_a_cut_when_there_is_none():
+    out = _prom(_answer("vector", [{"metric": {"pod": "a"}, "value": [1, "1"]}])).query_prometheus("up")
+    assert "showing" not in out and 'pod="a"' in out
+
+
+def test_prometheus_scalar_and_string_results():
+    out = _prom(_answer("scalar", [1766311200, "0.25"])).query_prometheus("scalar(sum(up))")
+    assert "scalar 0.25" in out and "no data" not in out
+    out = _prom(_answer("string", [1766311200, "hello"])).query_prometheus('"hello"')
+    assert 'string "hello"' in out and "no data" not in out
+
+
+def test_prometheus_matrix_uses_the_last_value_and_says_so():
+    result = [{"metric": {"pod": "a"}, "values": [[1, "1"], [2, "7"]]}]
+    out = _prom(_answer("matrix", result)).query_prometheus("up[5m]")
+    assert 'pod="a"' in out and " 7" in out and "last value" in out
+
+
+@pytest.mark.parametrize("status,error_type", [(400, "bad_data"), (422, "execution"), (503, "timeout")])
+def test_prometheus_error_text_reaches_the_model(status, error_type):
+    def fail(request):
+        return httpx.Response(status, json={"status": "error", "errorType": error_type,
+                                            "error": 'parse error at char 5: unexpected "}"'})
+    out = _prom(fail).query_prometheus("sum(}")
+    assert out.startswith("error: prometheus") and str(status) in out and error_type in out
+    assert 'parse error at char 5: unexpected "}"' in out
+
+
+def test_prometheus_error_without_json_body():
+    out = _prom(lambda request: httpx.Response(502, text="Bad Gateway")).query_prometheus("up")
+    assert out.startswith("error: prometheus") and "502" in out and "Bad Gateway" in out
+
+
+def test_prometheus_unreachable_names_the_port_forward():
+    def down(request):
+        raise httpx.ConnectError("connection refused")
+    out = _prom(down).query_prometheus("up")
+    assert out.startswith("error: prometheus") and "http://prom" in out and "make port-forward" in out
+
+
+def test_loki_error_text_reaches_the_model():
+    def fail(request):
+        return httpx.Response(400, text="parse error at line 1, col 7: syntax error: unexpected IDENTIFIER")
+    b = K8sBackend(runner=Runner(), http=httpx.Client(transport=httpx.MockTransport(fail)), loki_url="http://loki")
+    out = b.query_loki("{app=orders}")
+    assert out.startswith("error: loki answered HTTP 400") and "unexpected IDENTIFIER" in out

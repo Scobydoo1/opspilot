@@ -156,21 +156,41 @@ class K8sBackend(Backend):
         return text.history_table(f"deployment/{deployment}", revisions)
 
     # -- telemetry -------------------------------------------------------------
+    def _http_error(self, service: str, base_url: str, exc: httpx.HTTPError) -> str:
+        """One line for the model: the server's own error text on 4xx/5xx, or how
+        to reach the service when the connection fails."""
+        if isinstance(exc, httpx.HTTPStatusError):
+            resp = exc.response
+            try:
+                body = resp.json()
+                detail = (f"{body.get('errorType', '')}: {body.get('error', '')}".strip(": ")
+                          if isinstance(body, dict) else "") or resp.text
+            except ValueError:
+                detail = resp.text
+            detail = " ".join((detail or resp.reason_phrase or "").split())[:500]
+            return f"error: {service} answered HTTP {resp.status_code}: {detail}"
+        return (f"error: {service} query failed: cannot reach {base_url} ({type(exc).__name__}: {exc}); "
+                "is `make port-forward` running?")
+
     def query_prometheus(self, promql: str) -> str:
         try:
             data = self._get(f"{self.prometheus_url}/api/v1/query", query=promql)
         except httpx.HTTPError as exc:
-            return f"error: prometheus query failed: {exc}"
-        result = data.get("data", {})
+            return self._http_error("prometheus", self.prometheus_url, exc)
+        result = data.get("data", {}) if isinstance(data, dict) else {}
+        kind, raw = result.get("resultType"), result.get("result")
+        if kind in ("scalar", "string") and isinstance(raw, list) and len(raw) == 2:
+            shown = raw[1] if kind == "scalar" else json.dumps(raw[1])
+            return f"query: {promql}\n{kind} {shown}"
         samples = []
-        for r in result.get("result", [])[:30]:
+        for r in raw if isinstance(raw, list) else []:
             value = r.get("value") or (r.get("values") or [[0, "nan"]])[-1]
             labels = {k: v for k, v in r.get("metric", {}).items() if k != "__name__"}
             try:
                 samples.append((labels, float(value[1])))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, IndexError):
                 continue
-        return text.vector_text(promql, samples)
+        return text.vector_text(promql, samples, "range query, last value of each series" if kind == "matrix" else "")
 
     def query_loki(self, logql: str, minutes: int = 15) -> str:
         end = time.time_ns()
@@ -179,7 +199,7 @@ class K8sBackend(Backend):
             data = self._get(f"{self.loki_url}/loki/api/v1/query_range", query=logql, start=start, end=end,
                              limit=40, direction="backward")
         except httpx.HTTPError as exc:
-            return f"error: loki query failed: {exc}"
+            return self._http_error("loki", self.loki_url, exc)
         lines = []
         for stream in data.get("data", {}).get("result", []):
             pod = stream.get("stream", {}).get("pod", "?")
@@ -235,7 +255,7 @@ class K8sBackend(Backend):
         try:
             data = self._get(f"{self.tempo_url}/api/search", q=q, limit=limit, start=now - 3600, end=now)
         except httpx.HTTPError as exc:
-            return f"error: tempo search failed: {exc}"
+            return self._http_error("tempo", self.tempo_url, exc)
         found = data.get("traces", [])[:limit]
         if not found:
             return f"no traces through {service} slower than {min_duration_ms} ms in the last hour"
@@ -262,7 +282,7 @@ class K8sBackend(Backend):
             alerts = self._get(f"{self.alertmanager_url}/api/v2/alerts", active="true", silenced="false",
                                inhibited="false", filter=f'namespace="{self.namespace}"')
         except httpx.HTTPError as exc:
-            return f"error: alertmanager query failed: {exc}"
+            return self._http_error("alertmanager", self.alertmanager_url, exc)
         return text.alerts_text(alerts)
 
     # -- actions ------------------------------------------------------------------

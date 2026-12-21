@@ -129,7 +129,7 @@ class SimBackend(Backend):
         if samples is None:
             return (f"query: {promql}\nno data (series not found; the simulator knows: "
                     + ", ".join(KNOWN_METRICS) + ")")
-        return text.vector_text(promql, samples[:30])
+        return text.vector_text(promql, samples)
 
     def query_loki(self, logql: str, minutes: int = 15) -> str:
         try:

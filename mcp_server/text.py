@@ -106,11 +106,18 @@ def alerts_text(alerts: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def vector_text(query: str, samples: list[tuple[dict, float]]) -> str:
+MAX_SERIES = 30  # series shown per PromQL answer
+
+
+def vector_text(query: str, samples: list[tuple[dict, float]], note: str = "") -> str:
+    """At most MAX_SERIES series; says "showing 30 of N series" when it cuts."""
     if not samples:
         return f"query: {query}\nno data"
-    lines = [f"query: {query}"]
-    for labels, value in samples:
+    notes = [note] if note else []
+    if len(samples) > MAX_SERIES:
+        notes.append(f"showing {MAX_SERIES} of {len(samples)} series")
+    lines = [f"query: {query}" + (f" ({'; '.join(notes)})" if notes else "")]
+    for labels, value in samples[:MAX_SERIES]:
         lab = ",".join(f'{k}="{v}"' for k, v in sorted(labels.items()))
         lines.append(f"{{{lab}}} {value:.4g}")
     return "\n".join(lines)
