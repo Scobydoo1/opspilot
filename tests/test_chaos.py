@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 from chaos import cli
-from chaos.executor import KubectlExecutor, SimExecutor
+from chaos.executor import ChaosError, KubectlExecutor, SimExecutor
 from chaos.scenarios import ALLOWED_OPS, list_scenarios, load_scenario
 from simcluster import observe
 from simcluster.state import baseline, spec_view
@@ -181,3 +181,66 @@ def test_threshold_rewrite_also_updates_the_threshold_in_the_description():
     assert err["expr"] == "x > -1" and err["annotations"]["description"].endswith("(threshold -1)")
     assert lat["expr"] == "y > 0.01" and lat["annotations"]["description"].endswith("(threshold 0.01s)")
     assert err["annotations"]["summary"] == "High 5xx ratio on {{ $labels.service }}"
+
+
+# ------------------------------------------------------------------ secret backup: 0600, deleted after restore (S4)
+def test_secret_backup_is_created_owner_only(tmp_path, monkeypatch):
+    import os
+
+    import chaos.executor as executor
+
+    opened = []
+    real_open = os.open
+
+    def spy(path, flags, mode=0o777, *a, **k):
+        opened.append((str(path), flags, mode))
+        return real_open(path, flags, mode, *a, **k)
+
+    monkeypatch.setattr(executor.os, "open", spy)
+    KubectlExecutor(runner=FakeRunner(), backup_dir=tmp_path / "bk").apply({"op": "delete_secret",
+                                                                            "name": "db-credentials"})
+    backup = tmp_path / "bk" / "secret-db-credentials.json"
+    (path, flags, mode), = [o for o in opened if o[0].endswith("secret-db-credentials.json")]
+    assert mode == 0o600 and flags & os.O_CREAT and flags & os.O_TRUNC
+    assert json.loads(backup.read_text())["data"] == {"orders-password": "b3Jk"}
+    if os.name == "posix":  # Windows has no POSIX mode bits
+        assert backup.stat().st_mode & 0o777 == 0o600
+        assert (tmp_path / "bk").stat().st_mode & 0o777 == 0o700
+
+
+def test_secret_backup_overwrite_stays_owner_only(tmp_path):
+    import os
+
+    backup = tmp_path / "secret-db-credentials.json"
+    backup.write_text("old")
+    if os.name == "posix":
+        backup.chmod(0o644)
+    KubectlExecutor(runner=FakeRunner(), backup_dir=tmp_path).apply({"op": "delete_secret", "name": "db-credentials"})
+    assert json.loads(backup.read_text())["metadata"]["name"] == "db-credentials"
+    if os.name == "posix":
+        assert backup.stat().st_mode & 0o777 == 0o600
+
+
+def test_secret_backup_is_deleted_after_a_successful_restore(tmp_path):
+    KubectlExecutor(runner=FakeRunner(), backup_dir=tmp_path).apply({"op": "delete_secret", "name": "db-credentials"})
+    backup = tmp_path / "secret-db-credentials.json"
+    assert backup.exists()
+    msg = KubectlExecutor(runner=FakeRunner(secret_exists=False), backup_dir=tmp_path).apply(
+        {"op": "restore_secret", "name": "db-credentials"})
+    assert not backup.exists() and "backup removed" in msg
+
+
+def test_secret_backup_is_kept_when_the_restore_fails(tmp_path):
+    KubectlExecutor(runner=FakeRunner(), backup_dir=tmp_path).apply({"op": "delete_secret", "name": "db-credentials"})
+
+    class ApplyFails(FakeRunner):
+        def __call__(self, argv, input=None, **kw):
+            if "apply" in argv:
+                self.calls.append((argv, input))
+                return subprocess.CompletedProcess(argv, 1, "", "error: forbidden")
+            return super().__call__(argv, input=input, **kw)
+
+    with pytest.raises(ChaosError):
+        KubectlExecutor(runner=ApplyFails(secret_exists=False), backup_dir=tmp_path).apply(
+            {"op": "restore_secret", "name": "db-credentials"})
+    assert (tmp_path / "secret-db-credentials.json").exists()

@@ -178,9 +178,18 @@ class KubectlExecutor:
             kept = "backup kept" if self._backup_path(name).exists() else "no backup"
             return f'secret "{name}" already missing ({kept})'
         if res is not None:
-            self.backup_dir.mkdir(parents=True, exist_ok=True)
-            self._backup_path(name).write_text(json.dumps(_clean(json.loads(res.stdout)), indent=1), encoding="utf-8")
+            self._write_backup(self._backup_path(name), json.dumps(_clean(json.loads(res.stdout)), indent=1))
         return self._must("delete", "secret", name, "--ignore-not-found")
+
+    def _write_backup(self, path: Path, content: str) -> None:
+        """The backup holds the Secret's data (base64 credentials): owner-only
+        (0600 file in a 0700 directory), never world-readable, even briefly."""
+        self.backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            if hasattr(os, "fchmod"):  # an older backup may have been created with wider permissions
+                os.fchmod(f.fileno(), 0o600)
+            f.write(content)
 
     def _op_restore_secret(self, op):
         name = self._secret_name(op)
@@ -192,7 +201,9 @@ class KubectlExecutor:
             return self._must("apply", "-f", "-", input="")
         if not backup.exists():
             raise ChaosError(f"no backup at {backup}; recreate the secret with `make secrets` or Terraform")
-        return self._must("apply", "-f", "-", input=backup.read_text(encoding="utf-8"))
+        out = self._must("apply", "-f", "-", input=backup.read_text(encoding="utf-8"))  # raises on failure: backup kept
+        backup.unlink()  # restored: no copy of the credentials stays on disk
+        return f"{out} (backup removed)"
 
     # -- load ---------------------------------------------------------------
     def job_manifest(self, rps: int) -> dict:

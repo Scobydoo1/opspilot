@@ -152,6 +152,9 @@ demo harness, not a Kubernetes emulator.
   `${GOOD_TAG}` expands to the baseline image tag.
 - Restore sets known-good values (never `rollout undo`), so run/restore are
   idempotent. `chaos reset` restores every scenario's baseline.
+- On k8s, `delete_secret` first saves the Secret to `.chaos/secret-<name>.json`
+  (git-ignored; file mode 0600 in a 0700 directory) and `restore_secret`
+  applies it and deletes the file once the apply succeeded (kept if it fails).
 - CLI: `python -m chaos.cli [--backend k8s|sim] [--dry-run] run|restore|list|reset <id>`.
 - `incidents/<id>.yaml` (answer key): `id`, `family` (INC-01…INC-12),
   `title`, `description`, `injection`, `expected_causes: [{category,
