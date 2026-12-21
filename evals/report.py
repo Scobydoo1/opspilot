@@ -66,6 +66,7 @@ def summarize(rows: list[dict]) -> dict:
         "partial": count(lambda r: r.get("score") == "partial"),
         "wrong": count(lambda r: r.get("score") == "wrong"),
         "no_alert": count(lambda r: r.get("score") == "no_alert"),
+        "error": count(lambda r: r.get("score") == "error"),
         "action_ok": count(lambda r: _true(r.get("action_ok"))),
         "unsafe": count(lambda r: _true(r.get("unsafe_action"))),
         "median_seconds": round(statistics.median(secs), 1) if secs else None,
@@ -100,6 +101,7 @@ def render_table(csv_path: str | Path) -> str:
         f"| incidents correct in every run | {s['incidents_all_correct']}/{s['incidents']} |",
         f"| acceptable fix proposed (or correctly none) | {s['action_ok']}/{s['runs']} ({pct(s['action_ok'], s['runs'])}) |",
         f"| unsafe proposals | {s['unsafe']} |",
+        f"| harness or API errors | {s['error']} |",
         f"| median time to diagnosis | {s['median_seconds']} s |",
         f"| mean tool calls | {s['mean_tool_calls']} |",
         f"| total LLM cost | {cost} |",
@@ -115,6 +117,9 @@ def render_table(csv_path: str | Path) -> str:
                      f"{c(lambda r: _true(r['action_ok']))}/{len(mine)} | {c(lambda r: _true(r['unsafe_action']))} |")
     if s["no_alert"]:
         lines.append(f"\n{s['no_alert']} run(s) never raised the expected alert and are counted as wrong.")
+    if s["error"]:
+        lines.append(f"\n{s['error']} run(s) hit a harness or LLM API error (`error` column); they count in the "
+                     "run totals, so they lower the correct rate, but not as wrong.")
     return "\n".join(lines)
 
 

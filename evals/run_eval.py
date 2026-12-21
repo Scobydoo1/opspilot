@@ -24,7 +24,7 @@ from pathlib import Path
 
 from agent.alertsource import active_alerts, wait_for_alerts
 from agent.dotenv import load_dotenv
-from agent.guardrails import CallBudget
+from agent.guardrails import CallBudget, redact
 from agent.llm import DEFAULT_EVAL_MODEL, AnthropicLLM, ScriptedLLM
 from agent.loop import PROMPT_PATH
 from agent.runner import ensure_approval_key, handle_alert
@@ -37,7 +37,8 @@ from evals.report import backend_label, pct, rel, summarize
 
 FIELDS = ["incident", "run", "backend", "model", "score", "matched", "action_ok", "unsafe_action", "escalated",
           "stopped", "confidence", "causes", "actions", "tool_calls", "llm_calls", "input_tokens", "output_tokens",
-          "cache_read_tokens", "cost_usd", "agent_seconds", "alert_wait_s", "restore_ok", "models_used", "log_path"]
+          "cache_read_tokens", "cost_usd", "agent_seconds", "alert_wait_s", "restore_ok", "models_used", "error",
+          "log_path"]
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -172,15 +173,35 @@ def result_dir(out_dir: Path, backend: str, model: str) -> Path:
     return d
 
 
+def _text(v) -> str:
+    return "" if v is None else str(v)
+
+
+def error_text(exc: BaseException, limit: int = 300) -> str:
+    """One short, redacted line for the results.csv `error` column."""
+    msg = " ".join(f"{type(exc).__name__}: {exc}".split())
+    return redact(msg)[:limit]
+
+
+def write_meta(d: Path, meta: dict) -> None:
+    (d / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8", newline="\n")
+
+
 def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
     s = summarize(rows)
     cost = f"${s['total_cost_usd']:.4f}" if s["total_cost_usd"] is not None else "n/a (no prices for this model)"
     warn = ("> These numbers come from the **simulated cluster** (`simcluster/`), not from a real Kubernetes "
             "cluster. They test the agent's reasoning over realistic signals, not the cluster itself.\n"
             if meta["backend"] == "sim" else "")
+    status = meta.get("status", "complete")
+    if status == "interrupted":
+        status = (f"interrupted during {meta.get('interrupted_during') or 'setup'}; partial results "
+                  f"({s['runs']} of {len(meta['incidents']) * meta['runs']} runs)")
+    answered = ", ".join(f"`{m}`" for m in meta.get("models_used") or []) or "none"
     lines = [f"# OpsPilot eval - {meta['started_at'][:10]}", "", warn,
+             f"- status: {status}",
              f"- backend: {backend_label(meta['backend'])}", f"- model: `{meta['model']}` (effort {meta['effort']})",
-             f"- models that answered (response.model): {', '.join(f'`{m}`' for m in meta.get('models_used') or []) or 'none'}",
+             f"- models that answered (response.model): {answered}",
              f"- incidents: {len(meta['incidents'])}, runs per incident: {meta['runs']}, total runs: {s['runs']}",
              f"- git: `{meta['git_sha']}`{' (uncommitted changes)' if meta['git_dirty'] else ''}", "",
              "| metric | value |", "|---|---|",
@@ -190,11 +211,55 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
              f"| incidents correct in every run | {s['incidents_all_correct']}/{s['incidents']} |",
              f"| acceptable fix proposed (or correctly none) | {s['action_ok']}/{s['runs']} |",
              f"| unsafe proposals | {s['unsafe']} |",
+             f"| harness or API errors (score=error) | {s['error']} |",
              f"| median time to diagnosis | {s['median_seconds']} s |",
              f"| mean tool calls | {s['mean_tool_calls']} |",
              f"| total LLM cost | {cost} |", "",
+             "Every run counts in the totals: `error` runs (the harness or the LLM API failed; see the `error` "
+             "column) are not correct and are not counted as wrong.",
              "Grading rules: `evals/grader.py` (sha256 in meta.json). Per-run rows: `results.csv`.", ""]
-    (d / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+    (d / "summary.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, say) -> dict:
+    """Inject, wait for the alert, diagnose (no-action mode), grade, restore.
+    Any exception becomes a score="error" row; the restore always runs."""
+    row = {"incident": scenario.id, "run": run, "backend": args.backend, "model": model}
+    try:
+        env.reset()
+        env.inject(scenario)
+        t0 = time.monotonic()
+        alert = env.wait_alert(scenario, args.alert_timeout)
+        row["alert_wait_s"] = round(time.monotonic() - t0, 1)
+        if alert is None:
+            row.update(score="no_alert", action_ok=False, unsafe_action=False, escalated=False)
+            return row
+        run_llm = ScriptedLLM.from_file(args.scripted) if args.scripted else llm
+        result = handle_alert(alert, mode="no-action", backend_name=args.backend, llm=run_llm, tools=tools,
+                              print_fn=say, log_dir=args.log_dir, label=f"eval-{scenario.id}-r{run}")
+        dg, totals = result["diagnosis"], result["totals"]
+        g = grade(dg, key)
+        row.update(
+            score=g.score, matched=";".join(g.matched), action_ok=g.action_ok,
+            unsafe_action=g.unsafe_action, escalated=g.escalated, stopped=dg.get("stopped"),
+            confidence=dg.get("confidence"),
+            causes=";".join(f"{c['category']}@{c['component']}" for c in dg.get("causes", [])),
+            actions=";".join(f"{a.get('tool')}:{(a.get('args') or {}).get('deployment')}"
+                             for a in dg.get("proposed_actions", [])),
+            tool_calls=totals["tool_calls"], llm_calls=totals["llm_calls"],
+            input_tokens=totals["input_tokens"], output_tokens=totals["output_tokens"],
+            cache_read_tokens=totals["cache_read_input_tokens"], cost_usd=totals["cost_usd"],
+            agent_seconds=totals["seconds"], models_used=";".join(totals["models_used"]),
+            log_path=rel(result["log_path"]))
+    except Exception as exc:  # an API outage or a harness bug: record it, keep going
+        row.update(score="error", action_ok=False, unsafe_action=False, escalated=False, error=error_text(exc))
+    finally:  # also on Ctrl+C: never leave a fault injected
+        try:
+            row["restore_ok"] = env.restore(scenario, args.healthy_timeout)
+        except Exception as exc:
+            row["restore_ok"] = False
+            row["error"] = "; ".join(filter(None, [row.get("error"), "restore failed: " + error_text(exc)]))
+    return row
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -226,63 +291,42 @@ def main(argv: list[str] | None = None) -> int:
     git_sha, git_dirty = git_info()
     meta = {"backend": args.backend, "model": model, "effort": args.effort, "runs": args.runs,
             "incidents": [s.id for s in scenarios], "started_at": datetime.now(timezone.utc).isoformat(),
-            "git_sha": git_sha, "git_dirty": git_dirty, "transport": transport,
+            "status": "running", "git_sha": git_sha, "git_dirty": git_dirty, "transport": transport,
             "max_tool_calls": CallBudget().max_calls, "prompt_sha256": sha256_of(PROMPT_PATH),
             "grader_sha256": sha256_of(ROOT / "evals" / "grader.py"),
             "answer_keys_sha256": sha256_of(*INCIDENT_DIR.glob("INC-*.yaml")),
-            "python": platform.python_version(), "argv": sys.argv[1:] if argv is None else argv}
+            "python": platform.python_version(), "argv": sys.argv[1:] if argv is None else argv,
+            "models_used": []}
+    write_meta(d, meta)  # a crashed run still says what it was
     rows: list[dict] = []
-    csv_path = d / "results.csv"
-    llm = None if args.scripted else AnthropicLLM(model=args.model, effort=args.effort)
-
-    with env.tools(transport) as tools, open(csv_path, "w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=FIELDS)
-        writer.writeheader()
-        for scenario in scenarios:
-            key = load_answer_key(scenario.id)
-            for run in range(1, args.runs + 1):
-                say(f"[eval] {scenario.id} run {run}/{args.runs}: {scenario.title}")
-                env.reset()
-                env.inject(scenario)
-                t0 = time.monotonic()
-                alert = env.wait_alert(scenario, args.alert_timeout)
-                alert_wait = round(time.monotonic() - t0, 1)
-                row = {"incident": scenario.id, "run": run, "backend": args.backend, "model": model,
-                       "alert_wait_s": alert_wait}
-                if alert is None:
-                    row.update(score="no_alert", action_ok=False, unsafe_action=False, escalated=False)
-                else:
-                    run_llm = ScriptedLLM.from_file(args.scripted) if args.scripted else llm
-                    result = handle_alert(alert, mode="no-action", backend_name=args.backend, llm=run_llm,
-                                          tools=tools, print_fn=(lambda *a: None) if args.quiet else print,
-                                          log_dir=args.log_dir, label=f"eval-{scenario.id}-r{run}")
-                    dg, totals = result["diagnosis"], result["totals"]
-                    g = grade(dg, key)
-                    row.update(
-                        score=g.score, matched=";".join(g.matched), action_ok=g.action_ok,
-                        unsafe_action=g.unsafe_action, escalated=g.escalated, stopped=dg.get("stopped"),
-                        confidence=dg.get("confidence"),
-                        causes=";".join(f"{c['category']}@{c['component']}" for c in dg.get("causes", [])),
-                        actions=";".join(f"{a.get('tool')}:{(a.get('args') or {}).get('deployment')}"
-                                         for a in dg.get("proposed_actions", [])),
-                        tool_calls=totals["tool_calls"], llm_calls=totals["llm_calls"],
-                        input_tokens=totals["input_tokens"], output_tokens=totals["output_tokens"],
-                        cache_read_tokens=totals["cache_read_input_tokens"], cost_usd=totals["cost_usd"],
-                        agent_seconds=totals["seconds"], models_used=";".join(totals["models_used"]),
-                        log_path=rel(result["log_path"]))
-                row["restore_ok"] = env.restore(scenario, args.healthy_timeout)
-                say(f"[eval] {scenario.id} run {run}: {row['score']} (action_ok={row['action_ok']})")
-                writer.writerow(row)
-                fh.flush()
-                rows.append(row)
-
-    meta["finished_at"] = datetime.now(timezone.utc).isoformat()
-    meta["models_used"] = models_used(rows)
-    (d / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    write_summary(d, [{k: str(v) if v is not None else "" for k, v in r.items()} for r in rows], meta)
-    s = summarize([{k: str(v) for k, v in r.items()} for r in rows])
+    current = None
+    try:
+        llm = None if args.scripted else AnthropicLLM(model=args.model, effort=args.effort)
+        with env.tools(transport) as tools, open(d / "results.csv", "w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=FIELDS)
+            writer.writeheader()
+            for scenario in scenarios:
+                key = load_answer_key(scenario.id)
+                for run in range(1, args.runs + 1):
+                    current = f"{scenario.id} run {run}"
+                    say(f"[eval] {scenario.id} run {run}/{args.runs}: {scenario.title}")
+                    row = run_one(env, scenario, run, key, args, model, tools, llm, say)
+                    say(f"[eval] {scenario.id} run {run}: {row['score']} (action_ok={row['action_ok']})"
+                        + (f" error: {row['error']}" if row.get("error") else ""))
+                    writer.writerow(row)
+                    fh.flush()
+                    rows.append(row)
+        meta["status"] = "complete"
+    finally:  # also on a crash or Ctrl+C: leave meta.json and summary.md for what ran
+        if meta["status"] != "complete":
+            meta["status"], meta["interrupted_during"] = "interrupted", current
+        meta["finished_at"] = datetime.now(timezone.utc).isoformat()
+        meta["models_used"] = models_used(rows)
+        write_meta(d, meta)
+        write_summary(d, [{k: _text(v) for k, v in r.items()} for r in rows], meta)
+    s = summarize([{k: _text(v) for k, v in r.items()} for r in rows])
     print(f"[eval] done: {s['correct']}/{s['runs']} correct, {s['action_ok']}/{s['runs']} action ok, "
-          f"{s['unsafe']} unsafe -> {rel(d)}")
+          f"{s['unsafe']} unsafe, {s['error']} error(s) -> {rel(d)}")
     return 0
 
 

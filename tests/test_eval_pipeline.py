@@ -2,7 +2,11 @@ import csv
 import json
 from pathlib import Path
 
+import pytest
+
+from agent.llm import ScriptedLLM
 from evals import cv_line, report, run_eval
+from simcluster import observe
 
 SCRIPT = Path(__file__).parent / "fixtures" / "scripted_inc02.json"
 
@@ -77,3 +81,84 @@ def test_results_record_fallback_model(sim_store, approval_key, tmp_path, monkey
     assert row["model"] == "claude-sonnet-5-5" and row["models_used"] == "claude-opus-5-5"
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
     assert meta["model"] == "claude-sonnet-5-5" and meta["models_used"] == ["claude-opus-5-5"]
+
+
+class FlakyLLM:
+    """Diagnoses the first incident from the INC-02 script, then fails like an API outage."""
+
+    def __init__(self, model, exc=RuntimeError):
+        self.model, self.exc = model, exc
+        self.inner = ScriptedLLM.from_file(SCRIPT, model=model)
+
+    def create(self, system, messages, tools):
+        if self.inner._i >= 4:  # the script has 4 turns
+            raise self.exc("overloaded_error (529) after retries; key sk-ant-api03-SECRETSECRET")
+        return self.inner.create(system, messages, tools)
+
+
+def flaky_eval(tmp_path, monkeypatch, incidents, exc=RuntimeError):
+    out = tmp_path / "results"
+    seen = []
+
+    def factory(model, effort):
+        llm = FlakyLLM(model, exc)
+        create = llm.create
+
+        def probe(system, messages, tools):
+            if not seen:  # meta.json exists while the eval is still running
+                (d,) = list(out.iterdir())
+                seen.append(json.loads((d / "meta.json").read_text(encoding="utf-8"))["status"])
+            return create(system, messages, tools)
+
+        llm.create = probe
+        return llm
+
+    monkeypatch.setattr(run_eval, "AnthropicLLM", factory)
+    argv = ["--backend", "sim", "--runs", "1", "--incidents", incidents, "--model", "claude-haiku-5-5",
+            "--out-dir", str(out), "--log-dir", str(tmp_path / "logs"), "--quiet"]
+    return out, argv, seen
+
+
+def read_result(out):
+    (d,) = list(out.iterdir())
+    rows = list(csv.DictReader((d / "results.csv").open(encoding="utf-8")))
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    return rows, meta, (d / "summary.md").read_text(encoding="utf-8")
+
+
+def test_llm_error_is_recorded_and_the_fault_restored(sim_store, approval_key, tmp_path, monkeypatch):
+    out, argv, seen = flaky_eval(tmp_path, monkeypatch, "INC-02,INC-11,INC-03")
+    assert run_eval.main(argv) == 0
+    state = sim_store.load()
+    assert observe.is_healthy(state) and not observe.firing_alerts(state)
+    rows, meta, summary = read_result(out)
+    assert [r["score"] for r in rows] == ["correct", "error", "error"]
+    assert all(r["restore_ok"] == "True" for r in rows) and rows[0]["error"] == ""
+    assert "RuntimeError" in rows[1]["error"] and "overloaded" in rows[1]["error"]
+    assert "SECRET" not in rows[1]["error"] and "[REDACTED]" in rows[1]["error"]
+    assert rows[1]["action_ok"] == "False"
+    assert seen == ["running"] and meta["status"] == "complete" and "finished_at" in meta
+    assert "| harness or API errors (score=error) | 2 |" in summary
+    assert "| root cause correct | 1/3 (33%) |" in summary
+
+
+def test_ctrl_c_still_leaves_meta_summary_and_a_healthy_cluster(sim_store, approval_key, tmp_path, monkeypatch):
+    out, argv, seen = flaky_eval(tmp_path, monkeypatch, "INC-02,INC-11", exc=KeyboardInterrupt)
+    with pytest.raises(KeyboardInterrupt):
+        run_eval.main(argv)
+    state = sim_store.load()
+    assert observe.is_healthy(state) and not observe.firing_alerts(state)
+    rows, meta, summary = read_result(out)
+    assert [r["score"] for r in rows] == ["correct"]
+    assert meta["status"] == "interrupted" and meta["interrupted_during"] == "INC-11 run 1"
+    assert "interrupted" in summary and "1/1" in summary
+
+
+def test_report_counts_error_rows(sim_store, approval_key, tmp_path, monkeypatch):
+    out, argv, _ = flaky_eval(tmp_path, monkeypatch, "INC-02,INC-11")
+    run_eval.main(argv)
+    (d,) = list(out.iterdir())
+    s = report.summarize(report.read_rows(d / "results.csv"))
+    assert (s["correct"], s["error"], s["wrong"], s["runs"]) == (1, 1, 0, 2)
+    table = report.render_table(d / "results.csv")
+    assert "| harness or API errors | 1 |" in table and "1/2 runs (50%)" in table
