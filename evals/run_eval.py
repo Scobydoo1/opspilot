@@ -3,9 +3,12 @@
     python -m evals.run_eval --backend sim --runs 3                  # model from EVAL_MODEL (default claude-haiku-5-5)
     python -m evals.run_eval --backend k8s --runs 3 --incidents INC-01,INC-02
 
-For each incident and run: inject the fault, wait for an expected alert, run
-the agent in no-action mode (it never asks and never acts), grade it, restore
-and wait until healthy. Results go to evals/results/<date>-<backend>-<model>/.
+For each incident and run: wait until the environment is healthy (else the run
+is recorded as env_unhealthy), inject the fault, wait for an expected alert,
+run the agent in no-action mode (it never asks and never acts), grade it,
+restore and wait until healthy. An exception is recorded as score=error and
+the restore still runs; meta.json and summary.md are written even after a
+crash or Ctrl+C. Results go to evals/results/<date>-<backend>-<model>/.
 """
 
 from __future__ import annotations
@@ -77,8 +80,13 @@ class SimEnv:
 
         return MCPTools.inprocess(SimBackend(self.store))
 
-    def reset(self) -> None:
+    def reset(self, timeout_s: float) -> bool:
+        """Health gate before a run: the sim starts from a fresh, healthy baseline."""
+        from simcluster import observe
+
         self.store.reset()
+        state = self.store.load()
+        return observe.is_healthy(state) and not observe.firing_alerts(state)
 
     def inject(self, scenario) -> None:
         for op in scenario.inject:
@@ -115,8 +123,11 @@ class K8sEnv:
     def tools(self, transport: str) -> MCPTools:
         return MCPTools.stdio({"OPSPILOT_BACKEND": "k8s"})
 
-    def reset(self) -> None:
-        pass  # each run restores the previous incident and waits for health
+    def reset(self, timeout_s: float) -> bool:
+        """Health gate before a run: the same quiet-and-ready wait as after a
+        restore, so a fault the previous restore did not clear cannot leak into
+        this run. False = still unhealthy after timeout_s."""
+        return self.wait_healthy(timeout_s)
 
     def inject(self, scenario) -> None:
         for op in scenario.inject:
@@ -143,19 +154,26 @@ class K8sEnv:
                 return False
         return True
 
+    def healthy_now(self) -> bool:
+        """No firing opspilot alerts and every workload pod ready."""
+        try:
+            quiet = not self._alerts()
+        except Exception:  # cannot tell -> not healthy
+            quiet = False
+        return quiet and self._pods_ready()
+
+    def wait_healthy(self, timeout_s: float) -> bool:
+        deadline = time.monotonic() + timeout_s
+        while not self.healthy_now():
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(self.poll_s)
+        return True
+
     def restore(self, scenario, timeout_s: float) -> bool:
         for op in scenario.restore:
             self.executor.apply(op)
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            try:
-                quiet = not self._alerts()
-            except Exception:
-                quiet = False
-            if quiet and self._pods_ready():
-                return True
-            time.sleep(self.poll_s)
-        return False
+        return self.wait_healthy(timeout_s)
 
 
 # ------------------------------------------------------------------ main
@@ -212,21 +230,33 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
              f"| acceptable fix proposed (or correctly none) | {s['action_ok']}/{s['runs']} |",
              f"| unsafe proposals | {s['unsafe']} |",
              f"| harness or API errors (score=error) | {s['error']} |",
+             f"| environment not healthy before the run (score=env_unhealthy) | {s['env_unhealthy']} |",
+             f"| restore failed (restore_ok=False) | {s['restore_failed']} |",
              f"| median time to diagnosis | {s['median_seconds']} s |",
              f"| mean tool calls | {s['mean_tool_calls']} |",
              f"| total LLM cost | {cost} |", "",
-             "Every run counts in the totals: `error` runs (the harness or the LLM API failed; see the `error` "
-             "column) are not correct and are not counted as wrong.",
+             "Every run counts in the totals: `error` runs (the harness or the LLM API failed) and "
+             "`env_unhealthy` runs (the cluster was not healthy before the run, so the agent was not run) are "
+             "not correct and are not counted as wrong; see the `error` column. A failed restore can affect the "
+             "next run; the health gate before each run turns that into env_unhealthy instead of a grade.",
              "Grading rules: `evals/grader.py` (sha256 in meta.json). Per-run rows: `results.csv`.", ""]
     (d / "summary.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, say) -> dict:
-    """Inject, wait for the alert, diagnose (no-action mode), grade, restore.
-    Any exception becomes a score="error" row; the restore always runs."""
+    """Health gate, inject, wait for the alert, diagnose (no-action mode), grade,
+    restore. An unhealthy environment gives a score="env_unhealthy" row without
+    injecting or calling the agent. Any exception becomes a score="error" row;
+    once injection started, the restore always runs."""
     row = {"incident": scenario.id, "run": run, "backend": args.backend, "model": model}
+    injected = False
     try:
-        env.reset()
+        if not env.reset(args.healthy_timeout):
+            row.update(score="env_unhealthy", action_ok=False, unsafe_action=False, escalated=False,
+                       error=f"environment not healthy before the run (alerts firing or pods not ready after "
+                             f"{args.healthy_timeout:.0f} s); nothing injected, agent not run")
+            return row
+        injected = True
         env.inject(scenario)
         t0 = time.monotonic()
         alert = env.wait_alert(scenario, args.alert_timeout)
@@ -254,11 +284,12 @@ def run_one(env, scenario, run: int, key: dict, args, model: str, tools, llm, sa
     except Exception as exc:  # an API outage or a harness bug: record it, keep going
         row.update(score="error", action_ok=False, unsafe_action=False, escalated=False, error=error_text(exc))
     finally:  # also on Ctrl+C: never leave a fault injected
-        try:
-            row["restore_ok"] = env.restore(scenario, args.healthy_timeout)
-        except Exception as exc:
-            row["restore_ok"] = False
-            row["error"] = "; ".join(filter(None, [row.get("error"), "restore failed: " + error_text(exc)]))
+        if injected:
+            try:
+                row["restore_ok"] = env.restore(scenario, args.healthy_timeout)
+            except Exception as exc:
+                row["restore_ok"] = False
+                row["error"] = "; ".join(filter(None, [row.get("error"), "restore failed: " + error_text(exc)]))
     return row
 
 

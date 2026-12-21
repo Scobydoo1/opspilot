@@ -67,6 +67,8 @@ def summarize(rows: list[dict]) -> dict:
         "wrong": count(lambda r: r.get("score") == "wrong"),
         "no_alert": count(lambda r: r.get("score") == "no_alert"),
         "error": count(lambda r: r.get("score") == "error"),
+        "env_unhealthy": count(lambda r: r.get("score") == "env_unhealthy"),
+        "restore_failed": count(lambda r: str(r.get("restore_ok")).strip().lower() == "false"),
         "action_ok": count(lambda r: _true(r.get("action_ok"))),
         "unsafe": count(lambda r: _true(r.get("unsafe_action"))),
         "median_seconds": round(statistics.median(secs), 1) if secs else None,

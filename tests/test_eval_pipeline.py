@@ -162,3 +162,66 @@ def test_report_counts_error_rows(sim_store, approval_key, tmp_path, monkeypatch
     assert (s["correct"], s["error"], s["wrong"], s["runs"]) == (1, 1, 0, 2)
     table = report.render_table(d / "results.csv")
     assert "| harness or API errors | 1 |" in table and "1/2 runs (50%)" in table
+
+
+# ------------------------------------------------------------------ health gate before each run
+def test_k8s_reset_waits_until_quiet_and_ready(monkeypatch):
+    env = run_eval.K8sEnv(poll_s=0)
+    firing = [[{"labels": {"alertname": "OOMKilled"}}], [{"labels": {"alertname": "OOMKilled"}}], []]
+    monkeypatch.setattr(env, "_alerts", lambda: firing.pop(0) if len(firing) > 1 else firing[0])
+    monkeypatch.setattr(env, "_pods_ready", lambda: True)
+    assert env.reset(timeout_s=30) is True and firing == [[]]
+
+
+@pytest.mark.parametrize("alerts,ready", [
+    (lambda: [{"labels": {"alertname": "OOMKilled"}}], True),  # still firing
+    (lambda: [], False),                                       # quiet, but pods not ready
+    (lambda: (_ for _ in ()).throw(OSError("alertmanager down")), True),  # cannot tell -> unhealthy
+])
+def test_k8s_reset_reports_unhealthy(monkeypatch, alerts, ready):
+    env = run_eval.K8sEnv(poll_s=0)
+    monkeypatch.setattr(env, "_alerts", alerts)
+    monkeypatch.setattr(env, "_pods_ready", lambda: ready)
+    assert env.reset(timeout_s=0) is False
+
+
+class GatedEnv(run_eval.SimEnv):
+    """Stands in for K8sEnv: unhealthy before the 2nd run, and the 3rd restore fails."""
+    name = "k8s"
+
+    def __init__(self):
+        super().__init__()
+        self.resets, self.injected, self.restores = [], [], 0
+
+    def tools(self, transport):
+        return super().tools("inprocess")
+
+    def reset(self, timeout_s):
+        self.resets.append(timeout_s)
+        return super().reset(timeout_s) and len(self.resets) != 2
+
+    def inject(self, scenario):
+        self.injected.append(scenario.id)
+        super().inject(scenario)
+
+    def restore(self, scenario, timeout_s):
+        self.restores += 1
+        return super().restore(scenario, timeout_s) and self.restores != 2
+
+
+def test_unhealthy_env_skips_the_run(sim_store, approval_key, tmp_path, monkeypatch):
+    env = GatedEnv()
+    monkeypatch.setattr(run_eval, "K8sEnv", lambda: env)
+    out = tmp_path / "results"
+    assert run_eval.main(["--backend", "k8s", "--runs", "1", "--incidents", "INC-02,INC-11,INC-03", "--scripted",
+                          str(SCRIPT), "--out-dir", str(out), "--log-dir", str(tmp_path / "logs"), "--quiet",
+                          "--healthy-timeout", "42"]) == 0
+    rows, meta, summary = read_result(out)
+    assert [r["score"] for r in rows][1] == "env_unhealthy"
+    assert env.injected == ["INC-02", "INC-03"] and env.resets == [42.0, 42.0, 42.0]  # gate uses healthy timeout
+    assert len(list((tmp_path / "logs").glob("*.json"))) == 2  # the agent never ran for INC-11
+    assert rows[1]["restore_ok"] == "" and rows[1]["action_ok"] == "False" and "not healthy" in rows[1]["error"]
+    assert [r["restore_ok"] for r in rows] == ["True", "", "False"]
+    assert "| environment not healthy before the run (score=env_unhealthy) | 1 |" in summary
+    assert "| restore failed (restore_ok=False) | 1 |" in summary
+    assert "| harness or API errors (score=error) | 0 |" in summary
