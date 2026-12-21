@@ -24,6 +24,7 @@ LOAD_JOB = "k6-load"
 LOAD_CONFIGMAP = "k6-script"
 K6_IMAGE = "grafana/k6:0.57.0"
 THRESHOLD_RE = re.compile(r">\s*-?[0-9.eE+-]+\s*$")
+DESCRIPTION_THRESHOLD_RE = re.compile(r"(\(threshold )-?[0-9.eE+-]+(s?\))")
 _VOLATILE_META = ("uid", "resourceVersion", "creationTimestamp", "generation", "managedFields", "selfLink")
 
 
@@ -64,6 +65,9 @@ def rewrite_threshold(rule: dict, alert: str, value: float) -> bool:
                 if not THRESHOLD_RE.search(r["expr"]):
                     raise ChaosError(f"{alert} expr does not end with '> <number>'")
                 r["expr"] = THRESHOLD_RE.sub(f"> {_fmt(value)}", r["expr"])
+                ann = r.get("annotations") or {}
+                if isinstance(ann.get("description"), str):  # keep "(threshold X)" in step with the expr
+                    ann["description"] = DESCRIPTION_THRESHOLD_RE.sub(rf"\g<1>{_fmt(value)}\g<2>", ann["description"])
                 return True
     return False
 

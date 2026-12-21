@@ -222,3 +222,75 @@ def test_dashboard_5xx_panel_shows_zero_without_5xx(service):
     total = f"sum(rate(http_requests_total{{{sel}}}[2m]))"
     assert expr == f'(sum(rate(http_requests_total{{{sel},status=~"5.."}}[2m])) or {total} * 0) / {total}'
     assert _balanced(expr)
+
+
+# ------------------------------------------------------------------ alert text: sim == k8s, runbooks (L6, P2)
+def _rule_annotations() -> dict[str, dict[str, str]]:
+    """alert -> {summary, description} as Prometheus templates, with the Helm threshold written {threshold}."""
+    text = (CHART / "templates" / "prometheusrule.yaml").read_text(encoding="utf-8")
+    out = {}
+    for block in re.split(r"\n\s+- alert: ", text)[1:]:
+        name = block.split("\n", 1)[0].strip()
+        ann = {}
+        for key in ("summary", "description"):
+            line = re.search(rf"^\s+{key}: (.*)$", block, re.M).group(1)
+            plain = re.fullmatch(r"\{\{ `([^`]*)` \| quote \}\}", line)
+            with_thr = re.fullmatch(r'\{\{ printf "%s ([^"%]*)%v([^"%]*)" `([^`]*)` \.Values\.alerts\.\w+ \| quote \}\}',
+                                    line)
+            assert plain or with_thr, (name, key, line)
+            ann[key] = plain.group(1) if plain else f"{with_thr.group(3)} {with_thr.group(1)}{{threshold}}{with_thr.group(2)}"
+        out[name] = ann
+    return out
+
+
+def test_sim_and_cluster_alerts_use_the_same_text():
+    from simcluster.observe import ALERT_TEXT
+
+    rules = _rule_annotations()
+    assert set(rules) == set(ALERT_TEXT)
+    for name, (summary, description) in ALERT_TEXT.items():
+        assert rules[name] == {"summary": summary, "description": description}, name
+
+
+def test_threshold_alerts_state_their_threshold():
+    rules = _rule_annotations()
+    assert rules["HighErrorRate"]["description"].endswith("(threshold {threshold})")
+    assert rules["HighLatencyP95"]["description"].endswith("(threshold {threshold}s)")
+
+
+def test_sim_and_cluster_alerts_have_the_same_severity():
+    from simcluster.observe import _SEVERITY
+
+    text = (CHART / "templates" / "prometheusrule.yaml").read_text(encoding="utf-8")
+    for block in re.split(r"\n\s+- alert: ", text)[1:]:
+        name = block.split("\n", 1)[0].strip()
+        assert re.search(r"severity: (\w+)", block).group(1) == _SEVERITY[name], name
+
+
+def test_annotations_are_valid_yaml_after_helm_quote():
+    """Helm's quote is Go %q: inner double quotes become \\" , which YAML reads back."""
+    for name, ann in _rule_annotations().items():
+        for value in ann.values():
+            rendered = value.replace("{threshold}", "0.05")
+            assert yaml.safe_load("k: " + json.dumps(rendered))["k"] == rendered
+
+
+def test_runbook_url_only_when_a_base_url_is_set():
+    values = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    assert values["alerts"]["runbookBaseUrl"] == ""  # no invented URL
+    text = (CHART / "templates" / "prometheusrule.yaml").read_text(encoding="utf-8")
+    blocks = re.split(r"\n\s+- alert: ", text)[1:]
+    runbooks = (ROOT / "docs" / "runbooks.md").read_text(encoding="utf-8")
+    for block in blocks:
+        name = block.split("\n", 1)[0].strip()
+        m = re.search(r"\{\{- with \$\.Values\.alerts\.runbookBaseUrl \}\}\n\s+runbook_url: "
+                      r"\{\{ printf \"%s#([a-z0-9]+)\" \. \| quote \}\}\n\s+\{\{- end \}\}", block)
+        assert m, name
+        assert m.group(1) == name.lower() and re.search(rf"^## {name}$", runbooks, re.M), name
+
+
+def test_runbooks_name_no_incident_and_no_fix():
+    runbooks = (ROOT / "docs" / "runbooks.md").read_text(encoding="utf-8")
+    assert not re.search(r"INC-\d+", runbooks)
+    for word in ("rollback", "roll back", "rollout undo", "scale ", "restart the", "kubectl rollout restart"):
+        assert word not in runbooks.lower(), word

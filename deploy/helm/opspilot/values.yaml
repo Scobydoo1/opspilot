@@ -93,6 +93,10 @@ alerts:
   releaseLabel: kube-prometheus-stack
   errorRateThreshold: 0.05
   latencyP95ThresholdSeconds: 1
+  # Base URL of docs/runbooks.md as people can open it (for example its page in
+  # your fork of this repo). When set, every alert gets a runbook_url annotation
+  # "<base>#<alertname in lower case>". Empty: no runbook_url.
+  runbookBaseUrl: ""
 
 dashboards:
   enabled: true

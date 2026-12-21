@@ -22,7 +22,10 @@ spec:
             namespace: opspilot
           annotations:
             summary: {{ `High 5xx ratio on {{ $labels.service }}` | quote }}
-            description: {{ `{{ $labels.service }} returns 5xx for more than the configured share of requests (current ratio {{ $value | humanizePercentage }}).` | quote }}
+            description: {{ printf "%s (threshold %v)" `5xx ratio on {{ $labels.service }} is {{ $value | printf "%.2f" }}` .Values.alerts.errorRateThreshold | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#higherrorrate" . | quote }}
+            {{- end }}
         - alert: HighLatencyP95
           expr: 'histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket{namespace="opspilot"}[5m]))) > {{ .Values.alerts.latencyP95ThresholdSeconds }}'
           for: 2m
@@ -31,7 +34,10 @@ spec:
             namespace: opspilot
           annotations:
             summary: {{ `High p95 latency on {{ $labels.service }}` | quote }}
-            description: {{ `p95 latency of {{ $labels.service }} is {{ $value | humanizeDuration }}.` | quote }}
+            description: {{ printf "%s (threshold %vs)" `p95 latency on {{ $labels.service }} is {{ $value | printf "%.2f" }}s` .Values.alerts.latencyP95ThresholdSeconds | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#highlatencyp95" . | quote }}
+            {{- end }}
         - alert: PodRestartLoop
           expr: 'increase(kube_pod_container_status_restarts_total{namespace="opspilot"}[10m]) > 2 or kube_pod_container_status_waiting_reason{namespace="opspilot",reason="CrashLoopBackOff"} == 1'
           for: 1m
@@ -41,6 +47,9 @@ spec:
           annotations:
             summary: {{ `Pod {{ $labels.pod }} is restarting repeatedly` | quote }}
             description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} restarted more than twice in 10m or is in CrashLoopBackOff.` | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#podrestartloop" . | quote }}
+            {{- end }}
         - alert: DBConnectionErrors
           expr: 'sum by (service) (rate(db_connection_errors_total{namespace="opspilot"}[2m])) > 0'
           for: 1m
@@ -49,7 +58,10 @@ spec:
             namespace: opspilot
           annotations:
             summary: {{ `{{ $labels.service }} cannot connect to the database` | quote }}
-            description: {{ `{{ $labels.service }} reports database connection errors.` | quote }}
+            description: {{ `{{ $labels.service }} reports {{ $value | printf "%.2f" }} database connection errors per second.` | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#dbconnectionerrors" . | quote }}
+            {{- end }}
         - alert: PodNotReady
           expr: 'kube_pod_status_ready{namespace="opspilot",condition="false"} == 1'
           for: 3m
@@ -59,6 +71,9 @@ spec:
           annotations:
             summary: {{ `Pod {{ $labels.pod }} is not ready` | quote }}
             description: {{ `Pod {{ $labels.pod }} has been not ready for 3 minutes.` | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#podnotready" . | quote }}
+            {{- end }}
         - alert: ImagePullFailure
           expr: 'kube_pod_container_status_waiting_reason{namespace="opspilot",reason=~"ImagePullBackOff|ErrImagePull"} == 1'
           for: 1m
@@ -68,6 +83,9 @@ spec:
           annotations:
             summary: {{ `Pod {{ $labels.pod }} cannot pull its image` | quote }}
             description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} is in {{ $labels.reason }}.` | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#imagepullfailure" . | quote }}
+            {{- end }}
         - alert: ContainerConfigError
           expr: 'kube_pod_container_status_waiting_reason{namespace="opspilot",reason="CreateContainerConfigError"} == 1'
           for: 1m
@@ -76,7 +94,10 @@ spec:
             namespace: opspilot
           annotations:
             summary: {{ `Pod {{ $labels.pod }} has a container config error` | quote }}
-            description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} is in CreateContainerConfigError (for example a missing Secret or ConfigMap key).` | quote }}
+            description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} is in CreateContainerConfigError.` | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#containerconfigerror" . | quote }}
+            {{- end }}
         - alert: OOMKilled
           expr: 'kube_pod_container_status_last_terminated_reason{namespace="opspilot",reason="OOMKilled"} == 1'
           for: 0m
@@ -86,4 +107,7 @@ spec:
           annotations:
             summary: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled` | quote }}
             description: {{ `The last termination of container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled.` | quote }}
+            {{- with $.Values.alerts.runbookBaseUrl }}
+            runbook_url: {{ printf "%s#oomkilled" . | quote }}
+            {{- end }}
 {{- end }}

@@ -12,7 +12,7 @@ An AI agent that diagnoses incidents in a small Kubernetes microservices system,
 4. The engineer sees each proposed action and answers `y/N`. Only then does the runner call the MCP action tool (`restart`, `rollback`, `scale`) with a single-use HMAC approval token bound to the exact arguments. Action tools refuse without one.
 5. Every LLM call, tool call, decision and action goes to `logs/<time>-<alert>.json`.
 
-The approval flow step by step: [docs/approval-sequence.png](docs/approval-sequence.png). Editable diagrams: [docs/architecture.drawio](docs/architecture.drawio). Why it is built this way: [docs/decisions.md](docs/decisions.md).
+The approval flow step by step: [docs/approval-sequence.png](docs/approval-sequence.png). Editable diagrams: [docs/architecture.drawio](docs/architecture.drawio). Why it is built this way: [docs/decisions.md](docs/decisions.md). What each alert means and what to check first: [docs/runbooks.md](docs/runbooks.md).
 
 ## The system under test
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import random
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -340,16 +341,53 @@ def logs(state: SimState, app: str, contains: str | list[str] | None = None, lim
 
 # ---------------------------------------------------------------- alerts
 
+# Same severity and text as the PrometheusRule in deploy/helm/opspilot (a config
+# test compares them). Texts are Prometheus templates; {threshold} is the alert's
+# threshold, which the chart fills in from values and chaos rewrites.
 _SEVERITY = {
     "HighErrorRate": "critical", "HighLatencyP95": "warning", "PodRestartLoop": "critical",
-    "DBConnectionErrors": "critical", "PodNotReady": "warning", "ImagePullFailure": "warning",
-    "ContainerConfigError": "critical", "OOMKilled": "warning",
+    "DBConnectionErrors": "critical", "PodNotReady": "warning", "ImagePullFailure": "critical",
+    "ContainerConfigError": "critical", "OOMKilled": "critical",
 }
+_VALUE = '{{ $value | printf "%.2f" }}'
+ALERT_TEXT = {  # alert -> (summary, description)
+    "HighErrorRate": ("High 5xx ratio on {{ $labels.service }}",
+                      f"5xx ratio on {{{{ $labels.service }}}} is {_VALUE} (threshold {{threshold}})"),
+    "HighLatencyP95": ("High p95 latency on {{ $labels.service }}",
+                       f"p95 latency on {{{{ $labels.service }}}} is {_VALUE}s (threshold {{threshold}}s)"),
+    "PodRestartLoop": ("Pod {{ $labels.pod }} is restarting repeatedly",
+                       "Container {{ $labels.container }} in pod {{ $labels.pod }} restarted more than twice in 10m "
+                       "or is in CrashLoopBackOff."),
+    "DBConnectionErrors": ("{{ $labels.service }} cannot connect to the database",
+                           f"{{{{ $labels.service }}}} reports {_VALUE} database connection errors per second."),
+    "PodNotReady": ("Pod {{ $labels.pod }} is not ready",
+                    "Pod {{ $labels.pod }} has been not ready for 3 minutes."),
+    "ImagePullFailure": ("Pod {{ $labels.pod }} cannot pull its image",
+                         "Container {{ $labels.container }} in pod {{ $labels.pod }} is in {{ $labels.reason }}."),
+    "ContainerConfigError": ("Pod {{ $labels.pod }} has a container config error",
+                             "Container {{ $labels.container }} in pod {{ $labels.pod }} is in "
+                             "CreateContainerConfigError."),
+    "OOMKilled": ("Container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled",
+                  "The last termination of container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled."),
+}
+_LABEL_REF = re.compile(r"\{\{ \$labels\.(\w+) \}\}")
 
 
-def _alert(state: SimState, name: str, summary: str, description: str, **labels) -> dict:
+def render_alert_text(template: str, labels: dict, value: float | None = None, threshold: float | None = None) -> str:
+    """What Prometheus would put in the annotation, for the templates in ALERT_TEXT."""
+    out = _LABEL_REF.sub(lambda m: str(labels.get(m.group(1), "")), template)
+    if value is not None:
+        out = out.replace(_VALUE, f"{value:.2f}")
+    if threshold is not None:
+        out = out.replace("{threshold}", f"{threshold:g}")
+    return out
+
+
+def _alert(state: SimState, name: str, value: float | None = None, threshold: float | None = None,
+           **labels) -> dict:
     labels = {"alertname": name, "severity": _SEVERITY[name], "namespace": NAMESPACE, **labels}
     fp = _hex(json.dumps(labels, sort_keys=True), 16)
+    summary, description = (render_alert_text(t, labels, value, threshold) for t in ALERT_TEXT[name])
     return {
         "labels": labels,
         "annotations": {"summary": summary, "description": description},
@@ -369,33 +407,23 @@ def firing_alerts(state: SimState) -> list[dict]:
     for svc in APP_NAMES:
         m = a.metrics[svc]
         if m.rps > 0 and m.error_ratio > err_thr:
-            out.append(_alert(state, "HighErrorRate", f"High 5xx ratio on {svc}",
-                              f"5xx ratio on {svc} is {m.error_ratio:.2f} (threshold {err_thr:g})", service=svc))
+            out.append(_alert(state, "HighErrorRate", m.error_ratio, err_thr, service=svc))
         if m.business_rps > 0 and m.p95_s > lat_thr:
-            out.append(_alert(state, "HighLatencyP95", f"High p95 latency on {svc}",
-                              f"p95 latency on {svc} is {m.p95_s:.2f}s (threshold {lat_thr:g}s)", service=svc))
+            out.append(_alert(state, "HighLatencyP95", m.p95_s, lat_thr, service=svc))
         if m.db_errors_per_s > 0:
-            out.append(_alert(state, "DBConnectionErrors", f"Database connection errors on {svc}",
-                              f"{svc} reports {m.db_errors_per_s:.2f} database connection errors per second",
-                              service=svc))
+            out.append(_alert(state, "DBConnectionErrors", m.db_errors_per_s, service=svc))
     for p in a.pods:
         lab = {"pod": p.name, "container": p.app}
         if p.status == "CrashLoopBackOff" or p.restarts > 2:
-            out.append(_alert(state, "PodRestartLoop", f"Pod {p.name} is restarting",
-                              f"Container {p.app} in pod {p.name} restarted {p.restarts} times in 10 minutes", **lab))
+            out.append(_alert(state, "PodRestartLoop", **lab))
         if not p.ready:
-            out.append(_alert(state, "PodNotReady", f"Pod {p.name} is not ready",
-                              f"Pod {p.name} has been not ready for more than 3 minutes", **lab))
+            out.append(_alert(state, "PodNotReady", **lab))
         if p.status == "ImagePullBackOff":
-            out.append(_alert(state, "ImagePullFailure", f"Cannot pull image for {p.name}",
-                              f"Container {p.app} in pod {p.name} is waiting with reason ImagePullBackOff", **lab))
+            out.append(_alert(state, "ImagePullFailure", reason="ImagePullBackOff", **lab))
         if p.status == "CreateContainerConfigError":
-            out.append(_alert(state, "ContainerConfigError", f"Container config error in {p.name}",
-                              f"Container {p.app} in pod {p.name} is waiting with reason CreateContainerConfigError",
-                              **lab))
+            out.append(_alert(state, "ContainerConfigError", reason="CreateContainerConfigError", **lab))
         if p.last_terminated and p.last_terminated.get("reason") == "OOMKilled":
-            out.append(_alert(state, "OOMKilled", f"Container OOMKilled in {p.name}",
-                              f"Container {p.app} in pod {p.name} was OOMKilled", **lab))
+            out.append(_alert(state, "OOMKilled", **lab))
     return out
 
 

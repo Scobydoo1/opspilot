@@ -109,7 +109,7 @@ Every service:
 
 | Alert | Expression (summary) | for |
 |---|---|---|
-| HighErrorRate | 5xx / all requests per service > `errorRateThreshold` (0.05) | 2m |
+| HighErrorRate | (5xx or all * 0) / all requests per service > `errorRateThreshold` (0.05) | 2m |
 | HighLatencyP95 | p95 of `http_request_duration_seconds` per service > `latencyP95ThresholdSeconds` (1) | 2m |
 | PodRestartLoop | container restarts in 10m > 2 or waiting reason CrashLoopBackOff | 1m |
 | DBConnectionErrors | `rate(db_connection_errors_total[2m]) > 0` | 1m |
@@ -120,7 +120,14 @@ Every service:
 
   Every alert has labels `severity`, `namespace="opspilot"` and, where it
   applies, `service`/`deployment`/`pod`. Alertmanager routes everything with
-  `namespace="opspilot"` to the webhook `ALERT_WEBHOOK_URL` (agent).
+  `namespace="opspilot"` to the agent's webhook. Summary, description and
+  severity are the same on sim and k8s (`simcluster/observe.py` `ALERT_TEXT`,
+  checked against the chart by a test); HighErrorRate and HighLatencyP95 state
+  their threshold, and chaos `set_alert_threshold` updates it in the
+  description too. `docs/runbooks.md` has one section per alert (meaning, first
+  checks, no causes or fixes); with `alerts.runbookBaseUrl` set, each alert
+  gets a `runbook_url` annotation pointing to its section (default: empty, no
+  annotation).
 
 ## 5. Simulated cluster (`simcluster/`)
 

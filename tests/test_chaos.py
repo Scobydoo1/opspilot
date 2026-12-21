@@ -162,3 +162,22 @@ def test_cli_dry_run_prints_commands(capsys):
 
 def test_cli_unknown_incident(capsys):
     assert cli.main(["--backend", "sim", "run", "INC-99"]) == 2
+
+
+def test_threshold_rewrite_also_updates_the_threshold_in_the_description():
+    from chaos.executor import rewrite_threshold
+
+    rule = {"spec": {"groups": [{"rules": [
+        {"alert": "HighErrorRate", "expr": "x > 0.05",
+         "annotations": {"summary": "High 5xx ratio on {{ $labels.service }}",
+                         "description": '5xx ratio on {{ $labels.service }} is {{ $value | printf "%.2f" }} '
+                                        "(threshold 0.05)"}},
+        {"alert": "HighLatencyP95", "expr": "y > 1",
+         "annotations": {"description": 'p95 latency on {{ $labels.service }} is {{ $value | printf "%.2f" }}s '
+                                        "(threshold 1s)"}},
+    ]}]}}
+    assert rewrite_threshold(rule, "HighErrorRate", -1) and rewrite_threshold(rule, "HighLatencyP95", 0.01)
+    err, lat = rule["spec"]["groups"][0]["rules"]
+    assert err["expr"] == "x > -1" and err["annotations"]["description"].endswith("(threshold -1)")
+    assert lat["expr"] == "y > 0.01" and lat["annotations"]["description"].endswith("(threshold 0.01s)")
+    assert err["annotations"]["summary"] == "High 5xx ratio on {{ $labels.service }}"
