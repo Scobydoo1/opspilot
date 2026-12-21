@@ -15,4 +15,6 @@ COPY --from=builder /install /usr/local
 COPY gateway_svc ./gateway_svc
 USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "gateway_svc.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --no-access-log: the app writes its own JSON access line (uvicorn's plain-text one would break
+# "one JSON object per line on stdout")
+CMD ["uvicorn", "gateway_svc.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

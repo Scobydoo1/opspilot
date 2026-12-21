@@ -13,6 +13,9 @@ import org.springframework.boot.logging.structured.StructuredLogFormatter;
 /** One JSON object per line with the keys every OpsPilot service logs. */
 public class JsonLogFormatter implements StructuredLogFormatter<ILoggingEvent> {
 
+    /** MDC keys copied into the line: ours, then the ones the OpenTelemetry Java agent sets. */
+    private static final String[] MDC_KEYS = {RequestIdFilter.MDC_KEY, "trace_id", "span_id"};
+
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Override
@@ -22,9 +25,12 @@ public class JsonLogFormatter implements StructuredLogFormatter<ILoggingEvent> {
         out.put("level", event.getLevel() == Level.WARN ? "WARNING" : event.getLevel().toString());
         out.put("service", Metrics.SERVICE);
         out.put("msg", event.getFormattedMessage());
-        String requestId = event.getMDCPropertyMap().get(RequestIdFilter.MDC_KEY);
-        if (requestId != null) {
-            out.put("request_id", requestId);
+        Map<String, String> mdc = event.getMDCPropertyMap();
+        for (String key : MDC_KEYS) {
+            String value = mdc.get(key);
+            if (value != null) {
+                out.put(key, value);
+            }
         }
         if (event.getKeyValuePairs() != null) {
             for (KeyValuePair kv : event.getKeyValuePairs()) {

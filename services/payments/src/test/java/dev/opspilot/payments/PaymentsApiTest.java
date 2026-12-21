@@ -115,6 +115,23 @@ class PaymentsApiTest {
     }
 
     @Test
+    void requestIdOfUpTo64SafeCharsIsKept() throws Exception {
+        String longest = "A_b-9".repeat(12) + "abcd"; // 64 chars
+        mvc.perform(get("/health").header("X-Request-ID", longest))
+                .andExpect(header().string("X-Request-ID", longest));
+    }
+
+    @Test
+    void unsafeOrTooLongRequestIdIsReplaced() throws Exception {
+        // same rule as the Python services: [A-Za-z0-9_-]{1,64}, otherwise a new id
+        for (String bad : new String[] {"a".repeat(65), "has space", "x\"}{", "evil\u001b[2K", "ünï"}) {
+            String id = mvc.perform(get("/health").header("X-Request-ID", bad))
+                    .andReturn().getResponse().getHeader("X-Request-ID");
+            assertThat(id).as(bad).matches("[0-9a-f]{32}");
+        }
+    }
+
+    @Test
     void errorRateOneGives500ButHealthStaysUp() throws Exception {
         chaos.setErrorRate(1.0);
         try (LogCapture logs = new LogCapture()) {

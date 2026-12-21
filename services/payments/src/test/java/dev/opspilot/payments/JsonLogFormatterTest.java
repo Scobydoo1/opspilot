@@ -37,6 +37,23 @@ class JsonLogFormatterTest {
         assertThat(n.get("msg").asText()).isEqualTo("hello \"quoted\"");
         assertThat(Instant.parse(n.get("ts").asText())).isNotNull();
         assertThat(n.has("request_id")).isFalse();
+        assertThat(n.has("trace_id")).isFalse();
+        assertThat(n.has("span_id")).isFalse();
+    }
+
+    @Test
+    void includesTraceAndSpanIdFromTheOtelAgentMdc() throws Exception {
+        // the OpenTelemetry Java agent puts trace_id / span_id into the logback MDC
+        LoggingEvent e = event(Level.INFO, "m", null);
+        e.setMDCPropertyMap(Map.of("request_id", "rid-1", "trace_id", "4bf92f3577b34da6a3ce929d0e0e4736",
+                "span_id", "00f067aa0ba902b7", "trace_flags", "01"));
+        String out = formatter.format(e);
+        JsonNode n = mapper.readTree(out);
+        assertThat(n.get("trace_id").asText()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
+        assertThat(n.get("span_id").asText()).isEqualTo("00f067aa0ba902b7");
+        assertThat(n.has("trace_flags")).isFalse();
+        // Grafana's Loki -> Tempo derived field (deploy/observability/kube-prometheus-stack.yaml)
+        assertThat(out).containsPattern("\"trace_id\":\\s*\"(\\w+)\"");
     }
 
     @Test

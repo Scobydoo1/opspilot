@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# Read-only token by default; only the jobs that push (images, bump-gitops) get more.
+permissions:
+  contents: read
+
 jobs:
   python:
     runs-on: ubuntu-latest
@@ -38,6 +42,25 @@ jobs:
         run: helm template opspilot deploy/helm/opspilot -n opspilot -f deploy/helm/opspilot/values-dev.yaml > /dev/null
       - name: Template (gitops values)
         run: helm template opspilot deploy/helm/opspilot -n opspilot -f deploy/helm/opspilot/values-gitops.yaml --set secret.create=false > /dev/null
+      - name: Template (dev values, chart-rendered Secret with its required values)
+        run: >-
+          helm template opspilot deploy/helm/opspilot -n opspilot -f deploy/helm/opspilot/values-dev.yaml
+          --set secret.create=true --set secret.postgresPassword=ci-only --set secret.ordersPassword=ci-only
+          --set secret.paymentsPassword=ci-only > /dev/null
+      - name: Template the observability charts at the pinned versions with our values
+        run: |
+          pin() { sed -n "s/^$1 *?= *//p" Makefile; }  # versions live in the Makefile (and deploy/terraform)
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm repo update
+          helm template kube-prometheus-stack prometheus-community/kube-prometheus-stack --version "$(pin KPS_VERSION)" \
+            -n observability -f deploy/observability/kube-prometheus-stack.yaml > /dev/null
+          helm template loki grafana/loki --version "$(pin LOKI_VERSION)" \
+            -n observability -f deploy/observability/loki.yaml > /dev/null
+          helm template promtail grafana/promtail --version "$(pin PROMTAIL_VERSION)" \
+            -n observability -f deploy/observability/promtail.yaml > /dev/null
+          helm template tempo grafana/tempo --version "$(pin TEMPO_VERSION)" \
+            -n observability -f deploy/observability/tempo.yaml > /dev/null
 
   images:
     needs: [python, java, helm]
@@ -77,6 +100,10 @@ jobs:
     needs: [images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    # one bump at a time: a second run waits instead of racing the first one's push
+    concurrency:
+      group: bump-gitops
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:

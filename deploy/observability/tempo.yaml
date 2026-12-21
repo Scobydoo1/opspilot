@@ -2,6 +2,10 @@
 # Single binary (grafana/tempo chart). Service "tempo": query 3200, OTLP 4317/4318.
 tempo:
   retention: 24h
+  # Pinned: Grafana's Tempo datasource, `make port-forward`, docs/setup.md and the
+  # agent's TEMPO_URL all use 3200 (the chart's own default may differ).
+  server:
+    http_listen_port: 3200
   receivers:
     otlp:
       protocols:

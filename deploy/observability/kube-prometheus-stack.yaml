@@ -94,7 +94,8 @@ grafana:
       jsonData:
         derivedFields:
           - name: trace_id
-            matcherRegex: '"trace_id":"(\w+)"'
+            # \s*: Python's json.dumps writes `"trace_id": "..."`, Jackson (payments) writes `"trace_id":"..."`
+            matcherRegex: '"trace_id":\s*"(\w+)"'
             url: "$${__value.raw}"
             datasourceUid: tempo
     - name: Tempo

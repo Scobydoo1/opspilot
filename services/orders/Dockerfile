@@ -15,4 +15,6 @@ COPY --from=builder /install /usr/local
 COPY orders_svc ./orders_svc
 USER 10001
 EXPOSE 8001
-CMD ["uvicorn", "orders_svc.main:app", "--host", "0.0.0.0", "--port", "8001"]
+# --no-access-log: the app writes its own JSON access line (uvicorn's plain-text one would break
+# "one JSON object per line on stdout")
+CMD ["uvicorn", "orders_svc.main:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]

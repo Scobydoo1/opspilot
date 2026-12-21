@@ -85,6 +85,7 @@ _No eval results yet._
 - The simulated cluster is a model of the system. Its signals are cleaner than a real cluster's.
 - The scripted demo replays fixed replies; it shows the plumbing, not the model.
 - payments (JVM) starts slowly with the small CPU limits used on a laptop.
+- The payments image downloads the OpenTelemetry Java agent without a checksum (`ADD` without `--checksum=sha256:...` in `services/payments/Dockerfile`); its sha256 has not been checked against the release yet.
 - The webhook listens on 0.0.0.0 so kind can reach it; run it only on a trusted network.
 - Costs come from the prices in `agent/pricing.py` (checked 2026-11-03).
 

@@ -76,6 +76,7 @@ spec:
               path: /health
               port: http
             periodSeconds: {{ $app.startupProbe.periodSeconds }}
+            timeoutSeconds: {{ $.Values.probes.timeoutSeconds }}
             failureThreshold: {{ $app.startupProbe.failureThreshold }}
           livenessProbe:
             httpGet:
@@ -83,12 +84,14 @@ spec:
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: {{ $.Values.probes.timeoutSeconds }}
             failureThreshold: 3
           readinessProbe:
             httpGet:
               path: /ready
               port: http
             periodSeconds: 5
+            timeoutSeconds: {{ $.Values.probes.timeoutSeconds }}
             failureThreshold: 3
           resources:
             {{- toYaml $app.resources | nindent 12 }}

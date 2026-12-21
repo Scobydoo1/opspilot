@@ -44,6 +44,11 @@ apps:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {cpu: 1000m, memory: 512Mi}
 
+# HTTP probes of gateway, orders and payments. Kubernetes' default timeout (1 s)
+# is tight at the small CPU limits some incidents set (INC-05, INC-19).
+probes:
+  timeoutSeconds: 3
+
 otel:
   enabled: true
   endpoint: "http://tempo.observability:4318"
