@@ -24,7 +24,7 @@ services/payments/target/
 # terraform
 deploy/terraform/.terraform/
 deploy/terraform/*.tfstate*
-deploy/terraform/.terraform.lock.hcl
+# .terraform.lock.hcl is committed (pins the provider versions)
 
 # editors / os
 .idea/

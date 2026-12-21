@@ -69,13 +69,13 @@ def test_chaos_error_rate_only_business(make_client, capsys):
 
 
 def test_chaos_latency(make_client):
-    client, _ = make_client(chaos_latency_ms=150)
+    client, _ = make_client(chaos_latency_ms=500)
     t = time.perf_counter()
     client.post("/orders", json={"item": "x", "amount": 1})
-    assert time.perf_counter() - t >= 0.15
+    assert time.perf_counter() - t >= 0.5
     t = time.perf_counter()
     client.get("/health")
-    assert time.perf_counter() - t < 0.15
+    assert time.perf_counter() - t < 0.25  # /health never sleeps; loose bound for noisy CI runners
 
 
 def test_fault_knobs_have_neutral_env_names(monkeypatch):

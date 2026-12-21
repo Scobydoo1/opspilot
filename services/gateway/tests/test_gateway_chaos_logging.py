@@ -4,7 +4,6 @@ import time
 from gateway_svc.settings import Settings
 
 
-
 def _lines(out):
     return [json.loads(l) for l in out.splitlines() if l.startswith("{")]
 
@@ -28,13 +27,13 @@ def test_chaos_error_rate_only_business(capsys, make_client, orders_ok):
 
 
 def test_chaos_latency(make_client, orders_ok):
-    client, _ = make_client(orders_ok, chaos_latency_ms=150)
+    client, _ = make_client(orders_ok, chaos_latency_ms=500)
     t = time.perf_counter()
     client.post("/orders", json={"item": "b", "amount": 1})
-    assert time.perf_counter() - t >= 0.15
+    assert time.perf_counter() - t >= 0.5
     t = time.perf_counter()
     client.get("/health")
-    assert time.perf_counter() - t < 0.15
+    assert time.perf_counter() - t < 0.25  # /health never sleeps; loose bound for noisy CI runners
 
 
 def test_fault_knobs_have_neutral_env_names(monkeypatch):
@@ -67,7 +66,7 @@ def test_json_log_keys(capsys, make_client, orders_ok):
     assert access["ts"].endswith("Z") or "+00:00" in access["ts"]
 
 
-def test_memory_allocator_updates_gauge(make_client, orders_ok):
+def test_memory_allocator_updates_gauge():
     from gateway_svc import chaos, observability
     before = len(chaos._HOLD)
     chaos.allocate_chunk("gateway")
