@@ -130,6 +130,8 @@ Optional:
 - Terraform for the cluster add-ons in `deploy/terraform/` (https://developer.hashicorp.com/terraform/install). `make observability` does the same with Helm.
 - Argo CD, see `deploy/argocd/README.md`.
 
+  Chaos under Argo CD: `chaos restore` (and the eval's restore) sets images back to `${GOOD_TAG}`, which comes from `IMAGE_TAG` (default `dev`). Under Argo CD the images in GHCR are tagged with the commit sha (the `tag:` in `deploy/helm/opspilot/values-gitops.yaml`), and there is no `dev` tag, so restoring a bad-deploy incident would leave pods in ImagePullBackOff. Before `make chaos`, `make restore` or `make eval` against the Argo-managed setup, export that tag: `export IMAGE_TAG="$(sed -n 's/^  tag: "\(.*\)"/\1/p' deploy/helm/opspilot/values-gitops.yaml)"`. Nothing checks this automatically yet.
+
 ### 4.3 Bring the system up
 
 Alertmanager authenticates to the agent's webhook with a bearer token. Put one in `.env` before `make observability` (it copies the value into the Secret `opspilot-webhook-token` in `observability`, and the agent reads it from `.env`):

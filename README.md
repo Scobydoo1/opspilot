@@ -93,6 +93,19 @@ _No eval results yet._
 - The payments image downloads the OpenTelemetry Java agent without a checksum (`ADD` without `--checksum=sha256:...` in `services/payments/Dockerfile`); its sha256 has not been checked against the release yet.
 - The webhook (`make agent`) listens on the kind network's gateway address and accepts only POSTs with the bearer token from `OPSPILOT_WEBHOOK_TOKEN`; it refuses to listen on any non-loopback address without one. The token travels in plain HTTP inside the Docker network (no TLS).
 - Costs come from the prices in `agent/pricing.py` (checked 2026-11-03).
+- INC-17 now leaks off-heap memory so the payments container should be OOMKilled at its 512Mi limit; that path is to be confirmed on the first cluster run.
+- Approval tokens are single use through `logs/used-nonces.json`, which only has a thread lock: run one agent process per nonce file (`OPSPILOT_NONCE_FILE`).
+- On `k8s`, `rollout_history` for the postgres StatefulSet returns raw `kubectl rollout history` output without the env/limits diff the Deployments (and the sim) show.
+- The sim refuses model regexes over 200 characters or invalid ones, but a short catastrophic pattern can still be slow there (sim only).
+- In webhook mode each alert group gets its own diagnosis and approval prompt, so a two-fault incident can ask for overlapping approvals; nothing batches alerts that arrive together.
+- After an approved action, the agent prints the result but does not watch whether the alerts clear or the pods become ready.
+- The Grafana dashboards cover request rate, 5xx ratio, p95, restarts, memory and logs per service; they leave out DB connection errors, CPU throttling, readiness and an overview page.
+- The agent is one foreground process: alerts queue in memory (lost on Ctrl+C), and approval is only y/n in that terminal (no Slack or remote approval).
+- Workloads run as single replicas with no PodDisruptionBudgets, preStop hooks or NetworkPolicies (any pod can reach payments and postgres); containers do not use `readOnlyRootFilesystem`, postgres has no container securityContext, and the ServiceMonitor uses `honorLabels: true`. Pods do run with `automountServiceAccountToken: false` and the RuntimeDefault seccomp profile.
+- Postgres is a single StatefulSet replica with no backups, and its `serviceName` points at a ClusterIP Service rather than a headless one. Schemas come from Hibernate `ddl-auto=update` and SQLAlchemy `create_all`, not migrations.
+- Images are referenced by tag (`dev` or the commit sha), not by digest; base images are not digest-pinned; Python tooling dependencies are version ranges with no lock file. Under Argo CD, `selfHeal` stays off on purpose (chaos changes live objects).
+- CI runs tests and Helm templating only: no lint, type check, image scan or SBOM.
+- `make up` rebuilds and reloads every image each time.
 
 ## Next steps
 
