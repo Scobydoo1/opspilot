@@ -23,6 +23,7 @@ import os
 import sys
 from pathlib import Path
 
+from agent.console import tolerant_output
 from agent.dotenv import load_dotenv
 
 
@@ -45,6 +46,7 @@ def _tools(args):
 
 
 def main(argv: list[str] | None = None) -> int:
+    tolerant_output()
     load_dotenv()
     parser = argparse.ArgumentParser(prog="agent", description="OpsPilot incident agent")
     parser.add_argument("command", nargs="?", default="diagnose", choices=["diagnose", "serve", "check"])

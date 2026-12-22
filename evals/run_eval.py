@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.alertsource import active_alerts, wait_for_alerts
+from agent.console import tolerant_output
 from agent.dotenv import load_dotenv
 from agent.guardrails import CallBudget, redact
 from agent.llm import DEFAULT_EVAL_MODEL, AnthropicLLM, CredentialsError, ScriptedLLM
@@ -420,6 +421,7 @@ def progress_line(i: int, total: int, runs: int, row: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    tolerant_output()
     load_dotenv()
     parser = argparse.ArgumentParser(prog="evals.run_eval", description=__doc__.strip().splitlines()[0])
     parser.add_argument("--backend", default=os.environ.get("OPSPILOT_BACKEND", "sim"), choices=["k8s", "sim"])
