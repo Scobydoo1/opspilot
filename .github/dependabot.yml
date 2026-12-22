@@ -43,5 +43,5 @@ updates:
     ignore:   # Java 21 in pom.xml, CI, the build image and the runtime image move together
       - dependency-name: eclipse-temurin
         update-types: ["version-update:semver-major"]
-      - dependency-name: maven
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: maven   # its tag ends in the JDK (3.9-eclipse-temurin-21), and a new JDK counts as a patch
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
