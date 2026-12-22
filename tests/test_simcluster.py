@@ -1,6 +1,8 @@
 """The simulated cluster must show, for each fault class, the signals the real
 stack would show (roadmap incident table)."""
 
+import pytest
+
 from simcluster import observe
 from simcluster.ops import apply_op
 from simcluster.state import baseline, spec_view
@@ -106,6 +108,29 @@ def test_bad_readiness_path_never_ready():
     assert stuck and stuck[0].status == "Running"
     assert any("Readiness probe failed" in e for e in stuck[0].events)
     assert "PodNotReady" in alert_names(state)
+
+
+@pytest.mark.parametrize("target", ["orders", "payments"])  # INC-08, INC-29
+def test_deleting_the_secret_does_not_stop_running_pods(target):
+    """A container reads its Secret when it is created. On the kind cluster (INC-08, 2026-12-22) every
+    running pod kept serving; only the new pod of the restarted service failed."""
+    state = run(baseline(), {"op": "delete_secret", "name": "db-credentials"}, {"op": "rollout_restart", "target": target})
+    assert [p.ready for p in pods_of(state, "postgres")] == [True]
+    for app in ("gateway", "orders", "payments"):
+        assert any(p.ready for p in pods_of(state, app)), app
+    assert [p.app for p in observe.pods(state) if p.status == "CreateContainerConfigError"] == [target]
+    assert "ContainerConfigError" in alert_names(state)
+    assert not alert_names(state) & {"DBConnectionErrors", "HighErrorRate"}
+
+
+def test_postgres_created_after_the_secret_is_gone_cannot_start():
+    state = run(baseline(), {"op": "delete_secret", "name": "db-credentials"},
+                {"op": "scale", "target": "postgres", "replicas": 1})
+    assert pods_of(state, "postgres")  # it already had 1 replica: nothing is recreated
+    run(state, {"op": "scale", "target": "postgres", "replicas": 0}, {"op": "scale", "target": "postgres", "replicas": 1})
+    assert not pods_of(state, "postgres")
+    run(state, {"op": "restore_secret", "name": "db-credentials"})
+    assert pods_of(state, "postgres")
 
 
 def test_missing_secret_after_restart():

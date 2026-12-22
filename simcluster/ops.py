@@ -44,7 +44,7 @@ def image_exists(state: SimState, w: Workload, tag: str) -> bool:
 
 def db_up(state: SimState) -> bool:
     pg = state.workloads["postgres"]
-    return pg.replicas > 0 and start_problem(state, pg, pg.active) is None
+    return pg.replicas > 0 and running_problem(state, pg) is None
 
 
 def db_target_ok(env: dict) -> bool:
@@ -64,6 +64,17 @@ def start_problem(state: SimState, w: Workload, template: dict) -> str | None:
     if w.readiness_path is not None and template["readiness_path"] != "/ready":
         return "probe"
     return None
+
+
+def running_problem(state: SimState, w: Workload) -> str | None:
+    """Why the pods already created from w.active do not run, or None. A container reads its Secret
+    when it is created, so a Secret deleted later does not touch it."""
+    problem = start_problem(state, w, w.active)
+    if problem == "secret" and all(w.rolled_at < state.secret_deleted_at.get(name, 0)
+                                   for name, users in SECRET_USERS.items()
+                                   if w.name in users and name not in state.secrets):
+        return None
+    return problem
 
 
 def _record_revision(w: Workload, cause: str, clock: float) -> None:
@@ -116,8 +127,9 @@ def _scale(state, op):
     replicas = int(op["replicas"])
     if replicas < 0:
         raise OpError("replicas must be >= 0")
+    created = w.replicas == 0 and replicas > 0
     w.replicas = replicas
-    if replicas > 0 and w.kind == "StatefulSet":
+    if created and w.kind == "StatefulSet":
         w.rolled_at = state.clock
     return f"{_kind(w)}/{w.name} scaled"
 

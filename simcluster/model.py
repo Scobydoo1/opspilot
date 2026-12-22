@@ -192,7 +192,7 @@ def analyze(state: SimState) -> Analysis:
     # --- postgres -------------------------------------------------------
     pg = w["postgres"]
     pg_pods = []
-    if pg.replicas > 0 and start_problem(state, pg, pg.active) is None:
+    if database_up:
         for i in range(pg.replicas):
             pg_pods.append(Pod(
                 name=pod_name(pg, pg.active, i), app="postgres", kind=pg.kind,
