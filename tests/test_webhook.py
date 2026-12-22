@@ -191,11 +191,12 @@ def test_common_labels_must_be_a_string_map():
 
 
 @pytest.mark.parametrize("host,token,ok", [
-    ("127.0.0.1", None, True), ("::1", None, True), ("localhost", None, True), ("127.0.0.2", None, True),
+    # loopback needs one too: Docker Desktop forwards host.docker.internal to it (checked from a kind pod)
+    ("127.0.0.1", None, False), ("::1", None, False), ("localhost", None, False),
     ("0.0.0.0", None, False), ("172.18.0.1", None, False), ("", None, False), ("myhost", None, False),
-    ("0.0.0.0", TOKEN, True), ("172.18.0.1", TOKEN, True),
+    ("127.0.0.1", TOKEN, True), ("0.0.0.0", TOKEN, True), ("172.18.0.1", TOKEN, True),
 ])
-def test_non_loopback_bind_needs_a_token(host, token, ok):
+def test_every_bind_needs_a_token(host, token, ok):
     problem = webhook.bind_problem(host, token)
     assert (problem is None) == ok
     if not ok:

@@ -1,0 +1,96 @@
+{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.observability }}
+{{- $mon := .Values.networkPolicy.monitoringNamespace }}
+{{- $ns := .Release.Namespace }}
+# Who may write what the agent trusts. Alertmanager's API, Loki's push endpoint
+# and Tempo's OTLP receivers have no authentication of their own, so without
+# these any pod in the cluster could forge alerts (which Alertmanager then sends
+# to the agent with the real webhook token) or plant log lines and spans that
+# the agent reads as evidence. Selectors use the app.kubernetes.io/name labels
+# of kube-prometheus-stack, loki, promtail and tempo. kubectl port-forward (how
+# the agent reads them) is not affected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opspilot-alertmanager
+  namespace: {{ $mon }}
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  policyTypes: [Ingress]
+  ingress:
+    # alerts come only from Prometheus; Grafana reads them; 8080 is the config reloader's metrics
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [prometheus, grafana]}
+      ports:
+        - {protocol: TCP, port: 9093}
+        - {protocol: TCP, port: 8080}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - {protocol: TCP, port: 9094}
+        - {protocol: UDP, port: 9094}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opspilot-loki
+  namespace: {{ $mon }}
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  policyTypes: [Ingress]
+  ingress:
+    # Promtail pushes, Grafana queries, Prometheus scrapes; Loki talks to itself on its other ports
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [promtail, grafana, prometheus]}
+      ports:
+        - {protocol: TCP, port: 3100}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opspilot-tempo
+  namespace: {{ $mon }}
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tempo
+  policyTypes: [Ingress]
+  ingress:
+    # spans only from the three services, over OTLP; no Jaeger or Zipkin receivers
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $ns }}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [gateway, orders, payments]}
+      ports:
+        - {protocol: TCP, port: 4317}
+        - {protocol: TCP, port: {{ .Values.networkPolicy.otlpPort }}}
+    # Grafana queries and Prometheus scrapes the HTTP port
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [grafana, prometheus]}
+      ports:
+        - {protocol: TCP, port: 3100}
+{{- end }}

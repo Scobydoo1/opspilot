@@ -92,6 +92,10 @@ networkPolicy:
   enabled: true
   monitoringNamespace: observability
   otlpPort: 4318
+  # Also in monitoringNamespace (templates/networkpolicy-observability.yaml): Alertmanager accepts
+  # alerts only from Prometheus, Loki pushes only from Promtail, Tempo spans only from the
+  # three services, so no other pod can forge alerts or evidence.
+  observability: true
 
 # ServiceAccount + Roles for the agent's MCP server (templates/agent-rbac.yaml):
 # read pods, events, ReplicaSets and rollout history in this namespace, list pods

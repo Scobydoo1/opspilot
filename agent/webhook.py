@@ -6,7 +6,8 @@ are dropped (Alertmanager re-sends firing groups every repeat_interval).
 
 When OPSPILOT_WEBHOOK_TOKEN is set, every POST must carry
 `Authorization: Bearer <token>` (401 otherwise, answered before the body is
-read). Binding to anything but a loopback address without a token is refused.
+read). Listening without a token is refused, on loopback too: Docker Desktop
+forwards host.docker.internal to the host's loopback, so every container can reach it.
 Only `Content-Type: application/json` without an `Origin` header is accepted,
 so a web page in the engineer's browser cannot post alerts to a loopback
 listener. Bodies are size-checked, slow clients time out, at most 16
@@ -53,11 +54,15 @@ def is_loopback(host: str) -> bool:
 
 
 def bind_problem(host: str, token: str | None) -> str | None:
-    """Why the receiver must not listen on `host` with this token, or None."""
-    if token or is_loopback(host):
+    """Why the receiver must not listen on `host` with this token, or None. A token is
+    needed everywhere: loopback is not private under Docker Desktop, which forwards
+    host.docker.internal from every container to the host's 127.0.0.1."""
+    if token:
         return None
-    return (f"refusing to listen on {host or 'all interfaces'!s} without a token: anyone who can reach the port "
-            f"could start diagnoses. Either listen on 127.0.0.1, or {TOKEN_HINT}.")
+    where = "loopback" if is_loopback(host) else (host or "all interfaces")
+    return (f"refusing to listen on {where} without a token: anyone who can reach the port could start diagnoses "
+            f"(under Docker Desktop every container reaches the host's loopback through host.docker.internal). "
+            f"{TOKEN_HINT[0].upper()}{TOKEN_HINT[1:]}.")
 
 
 def _string_map(value) -> bool:
@@ -291,8 +296,7 @@ def serve(port: int, handle, host: str = "127.0.0.1", token: str | None = None, 
         raise WebhookConfigError(problem)
     alert_queue = AlertQueue()
     server, _ = start_server(port, alert_queue, host, token=token)
-    auth = "bearer token required" if token else "no token (loopback only)"
-    print_fn(f"[opspilot] webhook listening on http://{host}:{port}/alerts, {auth} (Ctrl+C to stop)")
+    print_fn(f"[opspilot] webhook listening on http://{host}:{port}/alerts, bearer token required (Ctrl+C to stop)")
     try:
         while True:
             payload = alert_queue.get()
