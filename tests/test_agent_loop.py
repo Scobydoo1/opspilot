@@ -49,6 +49,28 @@ def test_only_read_only_tools_and_submit_offered():
     assert submit["strict"] is True and submit["input_schema"]["additionalProperties"] is False
 
 
+def test_a_diagnosis_without_a_cause_is_sent_back():
+    """Seen with Haiku 5.5: the causes ended up inside `summary` as text and `causes` was empty."""
+    broken = {**SUBMIT, "summary": 'two faults</summary> <parameter name="causes">[...]', "causes": []}
+    llm = ScriptedLLM([[tool_use(SUBMIT_TOOL_NAME, broken)], [tool_use(SUBMIT_TOOL_NAME, SUBMIT)]])
+    d = diagnose(ALERT, FakeTools(), llm)
+    assert "causes is empty" in tool_results(llm.calls[1])[0]["content"]
+    assert [c["category"] for c in d["causes"]] == ["bad_deploy"] and d["stopped"] == "submitted"
+
+
+def test_no_cause_is_accepted_when_handing_over_to_a_human():
+    unknown = {**SUBMIT, "causes": [], "proposed_actions": [], "escalate": True, "escalation_reason": "not found"}
+    d = diagnose(ALERT, FakeTools(), ScriptedLLM([[tool_use(SUBMIT_TOOL_NAME, unknown)]]))
+    assert d["escalate"] is True and d["causes"] == []
+
+
+def test_no_cause_on_the_last_turn_keeps_the_diagnosis_and_escalates():
+    broken = {**SUBMIT, "causes": []}
+    llm = ScriptedLLM([[tool_use("get_pods", {})], [tool_use(SUBMIT_TOOL_NAME, broken)]])
+    d = diagnose(ALERT, FakeTools(), llm, budget=CallBudget(1))
+    assert d["stopped"] == "budget" and d["escalate"] is True and d["summary"] == SUBMIT["summary"]
+
+
 def test_tool_calls_run_and_submit_ends_loop():
     tools = FakeTools()
     llm = ScriptedLLM([[tool_use("get_alerts", {})],

@@ -235,6 +235,9 @@ def diagnose(alert: dict, tools, llm, budget: CallBudget | None = None, log=None
             name, args, use_id = _attr(use, "name"), _attr(use, "input") or {}, _attr(use, "id")
             if name == SUBMIT_TOOL_NAME:
                 diagnosis, error = normalize_submission(args)
+                if diagnosis and not last_chance and not diagnosis["causes"] and not diagnosis["escalate"]:
+                    diagnosis, error = None, ("causes is empty: list each root cause in `causes` (not inside "
+                                              "`summary`), or set escalate=true if you could not find it")
                 if diagnosis is not None:
                     if last_chance:
                         diagnosis["escalate"] = True
