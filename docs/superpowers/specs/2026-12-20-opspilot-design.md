@@ -9,7 +9,7 @@ metrics, env vars, file formats) so the parts can be built independently.
 | Decision | Choice | Why |
 |---|---|---|
 | Machine has no Docker/kind/kubectl/helm/make/k6/WSL | Write the whole repo, plus a simulated cluster backend (`simcluster/`) so chaos, MCP tools, agent and eval run and are tested offline | User choice. Cluster gates are run by the user after `docs/setup.md` |
-| LLM | Claude via the official `anthropic` SDK. `claude-sonnet-5-5` for demo/interactive, `claude-haiku-5-5` for repeated eval runs (env-configurable) | User choice ("Sonnet cho demo, Haiku cho eval", budget < 10 USD) |
+| LLM | Claude via the official `anthropic` SDK. `claude-haiku-5-5` for demo/interactive (`claude-sonnet-5-5` until 2026-12-23) and for repeated eval runs (env-configurable) | User choice ("Sonnet cho demo, Haiku cho eval", budget < 10 USD) |
 | Agent loop | Hand-written Messages API loop (no framework, no tool runner) | Roadmap: "vòng lặp tự viết"; human-in-the-loop approval and custom session logs need the manual loop |
 | PostgreSQL in Helm | Own StatefulSet template using the official `postgres:16` image instead of the Bitnami chart | Bitnami moved its free images/charts in 2025; an in-chart StatefulSet is simpler to scale to 0 for chaos and has no external dependency |
 | Scenario vs answer key | `chaos/scenarios/<id>.yaml` (how to inject/restore) is separate from `incidents/<id>.yaml` (answer key). The agent never reads either | Keeps eval honest |

@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODEL = "claude-haiku-5-5"  # the cheapest; a bigger model is an explicit LLM_MODEL or --model
 DEFAULT_EVAL_MODEL = "claude-haiku-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # models that accept the server-side `fallbacks: "default"` parameter (Haiku 5.5 does not)

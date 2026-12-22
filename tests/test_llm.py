@@ -1,5 +1,7 @@
+from pathlib import Path
 from types import SimpleNamespace
 
+from agent.dotenv import read_dotenv
 from agent.llm import FALLBACK_BETA, AnthropicLLM
 from agent.pricing import cost_usd
 
@@ -29,6 +31,13 @@ def test_haiku_has_no_server_fallback():
     client = FakeClient()
     AnthropicLLM(model="claude-haiku-5-5", client=client).create("sys", [], [])
     assert "fallbacks" not in client.kwargs and "betas" not in client.kwargs
+
+
+def test_the_default_model_is_the_cheap_one():
+    """Nobody pays for a bigger model by forgetting --model: the code and .env.example both say Haiku."""
+    assert AnthropicLLM(client=FakeClient()).model == "claude-haiku-5-5"
+    example = read_dotenv(Path(__file__).resolve().parents[1] / ".env.example")
+    assert example["LLM_MODEL"] == example["EVAL_MODEL"] == "claude-haiku-5-5"
 
 
 def test_model_and_effort_from_env(monkeypatch):

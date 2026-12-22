@@ -54,7 +54,7 @@ Chaos changes live objects on purpose (set image, set env, scale, delete a secre
 
 ## 9. Models and request settings
 
-- `claude-sonnet-5-5` for the interactive agent and demo, `claude-haiku-5-5` for the eval (90 diagnoses per full run). Both are set in `.env`.
+- `claude-haiku-5-5` for the interactive agent, the demo and the eval, set in `.env` (`LLM_MODEL`, `EVAL_MODEL`). Until 2026-12-23 the interactive default was `claude-sonnet-5-5`; Haiku is far cheaper, and it is the model every published result and the demo run used.
 - Adaptive thinking with `effort` from `LLM_EFFORT` (default `medium`).
 - `tool_choice: auto` with `strict: true` tool schemas. Forcing a tool is rejected on these models, so the prompt and up to two nudges ask for `submit_diagnosis`.
 - Prompt caching on the request; server-side fallbacks on the models that support them (not Haiku 5.5).

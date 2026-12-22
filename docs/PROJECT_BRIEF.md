@@ -19,8 +19,8 @@ liệu demo nhỏ. Bộ eval 30 sự cố × 3 lần chạy.
 - FastAPI (Python 3.12) cho gateway + orders, Spring Boot 3 (Java 21) cho
   payments, PostgreSQL 16, Helm, Argo CD, GitHub Actions → GHCR, Terraform.
 - Prometheus + Alertmanager, Grafana, Loki + Promtail, OpenTelemetry → Tempo.
-- Agent Python + MCP SDK + Claude (đã chọn 20/12/2026): `claude-sonnet-5-5`
-  cho demo, `claude-haiku-5-5` cho chạy eval nhiều lần (đổi qua `.env`).
+- Agent Python + MCP SDK + Claude: `claude-haiku-5-5` cho cả demo lẫn eval để
+  rẻ nhất (đổi 23/12/2026; trước đó demo dùng Sonnet 5.5). Đổi model qua `.env`.
 - Backend `sim` (cluster mô phỏng trong repo) để test và chạy offline khi chưa
   có Docker/kind (đã chọn 20/12/2026).
 

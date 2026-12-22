@@ -61,7 +61,7 @@ cp .env.example .env
 
 Leave `ANTHROPIC_API_KEY` empty if you use option A. The agent and the eval runner read `.env`; a variable already set in your shell wins.
 
-Models (change them in `.env`): `LLM_MODEL=claude-sonnet-5-5` for the interactive agent and demo, `EVAL_MODEL=claude-haiku-5-5` for the eval. A full eval on `sim` with Haiku 5.5 is 90 diagnoses; `agent/pricing.py` turns each run's token usage into a cost that is written to `results.csv`.
+Models (change them in `.env`): `LLM_MODEL` for the interactive agent and demo, `EVAL_MODEL` for the eval. Both default to `claude-haiku-5-5`, the cheapest; results from another model need their own eval run. A full eval on `sim` with Haiku 5.5 is 90 diagnoses; `agent/pricing.py` turns each run's token usage into a cost that is written to `results.csv`.
 
 ## 3. Quick start on the simulated cluster (Windows, no Docker)
 
