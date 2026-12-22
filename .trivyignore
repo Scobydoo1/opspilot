@@ -1,8 +1,6 @@
 # Findings that are accepted, each with the reason. CI fails on any other fixable
 # HIGH or CRITICAL finding (.github/workflows/ci.yml, job security and images).
+# Format (tests/test_supply_chain.py): a "# reason" line, then "CVE-YYYY-NNNNN exp:YYYY-MM-DD".
 
-# spring-webmvc 6.2.19 (Spring Boot 3.5): fixed only in Spring Framework 7.0.9 (Spring Boot 4).
-# Remote code execution through XsltView: payments renders no views (JSON @RestController only).
-CVE-2026-47884 exp:2027-06-30
-# Stream corruption with Server-Sent Events view fragments: payments sends no SSE.
-CVE-2026-47890 exp:2027-06-30
+# None accepted at the moment. The two spring-webmvc 6.2 findings listed here before
+# (CVE-2026-47884, CVE-2026-47890) are fixed since payments moved to Spring Boot 4.

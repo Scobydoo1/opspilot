@@ -3,8 +3,9 @@ package dev.opspilot.payments;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.event.KeyValuePair;
@@ -16,7 +17,7 @@ public class JsonLogFormatter implements StructuredLogFormatter<ILoggingEvent> {
     /** MDC keys copied into the line: ours, then the ones the OpenTelemetry Java agent sets. */
     private static final String[] MDC_KEYS = {RequestIdFilter.MDC_KEY, "trace_id", "span_id"};
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new JsonMapper();
 
     @Override
     public String format(ILoggingEvent event) {
@@ -44,7 +45,7 @@ public class JsonLogFormatter implements StructuredLogFormatter<ILoggingEvent> {
         }
         try {
             return mapper.writeValueAsString(out) + "\n";
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return "{\"level\":\"ERROR\",\"service\":\"payments\",\"msg\":\"log formatting failed\"}\n";
         }
     }
