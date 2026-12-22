@@ -167,15 +167,21 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - name: Bump image tag in values-gitops.yaml
+        with:
+          ref: main
+          fetch-depth: 50
+      - name: Bump image tag in values-gitops.yaml (only from the run of main's newest commit)
         run: |
+          # runs can finish out of order; an older one must not move the tag back or conflict with a newer bump
+          newest=$(git log --format='%H%x09%an' | awk -F'\t' '$2 != "github-actions[bot]" {print $1; exit}')
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "main has a newer commit ($newest); its own run bumps the tag"
+            exit 0
+          fi
           sed -i "s|^  tag: .*|  tag: \"${GITHUB_SHA}\"|" deploy/helm/opspilot/values-gitops.yaml
-      - name: Commit and push
-        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add deploy/helm/opspilot/values-gitops.yaml
           git diff --cached --quiet && exit 0
           git commit -m "chore: bump gitops image tag to ${GITHUB_SHA} [skip ci]"
-          git pull --rebase origin main
-          git push
+          git push origin HEAD:main || echo "main moved while bumping; the run of the newer commit bumps the tag"
