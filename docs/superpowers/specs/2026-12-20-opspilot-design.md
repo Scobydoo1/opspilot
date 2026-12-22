@@ -118,9 +118,12 @@ Every service:
 | ContainerConfigError | waiting reason CreateContainerConfigError | 1m |
 | OOMKilled | last terminated reason OOMKilled | 0m |
 
-  Every alert has labels `severity`, `namespace="opspilot"` and, where it
-  applies, `service`/`deployment`/`pod`. Alertmanager routes everything with
-  `namespace="opspilot"` to the agent's webhook. Summary, description and
+  Every alert has labels `severity`, `namespace="opspilot"`, `opspilot="true"`
+  and, where it applies, `service`/`deployment`/`pod`. Alertmanager routes
+  alerts with both `namespace="opspilot"` and `opspilot="true"` to the agent's
+  webhook, and the agent, the eval health gate and `get_alerts` read only
+  those, so kube-prometheus-stack's default rules for the same pods
+  (KubePodCrashLooping, ...) do not cause duplicate diagnoses. Summary, description and
   severity are the same on sim and k8s (`simcluster/observe.py` `ALERT_TEXT`,
   checked against the chart by a test); HighErrorRate and HighLatencyP95 state
   their threshold, and chaos `set_alert_threshold` updates it in the

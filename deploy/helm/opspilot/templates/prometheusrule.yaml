@@ -10,6 +10,8 @@ spec:
   groups:
     - name: opspilot.rules
       rules:
+        # Every rule carries opspilot="true": Alertmanager routes, and the agent and the
+        # eval read, only these, not kube-prometheus-stack's defaults for the same pods.
         # The expr of HighErrorRate and HighLatencyP95 must end with "> <number>":
         # chaos set_alert_threshold rewrites that trailing number.
         # "or <total> * 0" makes the 5xx rate 0 instead of empty for a service that
@@ -20,6 +22,7 @@ spec:
           labels:
             severity: critical
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `High 5xx ratio on {{ $labels.service }}` | quote }}
             description: {{ printf "%s (threshold %v)" `5xx ratio on {{ $labels.service }} is {{ $value | printf "%.2f" }}` .Values.alerts.errorRateThreshold | quote }}
@@ -32,6 +35,7 @@ spec:
           labels:
             severity: warning
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `High p95 latency on {{ $labels.service }}` | quote }}
             description: {{ printf "%s (threshold %vs)" `p95 latency on {{ $labels.service }} is {{ $value | printf "%.2f" }}s` .Values.alerts.latencyP95ThresholdSeconds | quote }}
@@ -44,6 +48,7 @@ spec:
           labels:
             severity: critical
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `Pod {{ $labels.pod }} is restarting repeatedly` | quote }}
             description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} restarted more than twice in 10m or is in CrashLoopBackOff.` | quote }}
@@ -56,6 +61,7 @@ spec:
           labels:
             severity: critical
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `{{ $labels.service }} cannot connect to the database` | quote }}
             description: {{ `{{ $labels.service }} reports {{ $value | printf "%.2f" }} database connection errors per second.` | quote }}
@@ -68,6 +74,7 @@ spec:
           labels:
             severity: warning
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `Pod {{ $labels.pod }} is not ready` | quote }}
             description: {{ `Pod {{ $labels.pod }} has been not ready for 3 minutes.` | quote }}
@@ -80,6 +87,7 @@ spec:
           labels:
             severity: critical
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `Pod {{ $labels.pod }} cannot pull its image` | quote }}
             description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} is in {{ $labels.reason }}.` | quote }}
@@ -92,6 +100,7 @@ spec:
           labels:
             severity: critical
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `Pod {{ $labels.pod }} has a container config error` | quote }}
             description: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} is in CreateContainerConfigError.` | quote }}
@@ -104,6 +113,7 @@ spec:
           labels:
             severity: critical
             namespace: opspilot
+            opspilot: "true"
           annotations:
             summary: {{ `Container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled` | quote }}
             description: {{ `The last termination of container {{ $labels.container }} in pod {{ $labels.pod }} was OOMKilled.` | quote }}

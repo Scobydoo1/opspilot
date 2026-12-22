@@ -367,3 +367,29 @@ def test_pods_get_no_service_account_token_and_the_default_seccomp_profile(templ
     for head in pod_specs:
         assert head == ("      automountServiceAccountToken: false\n      securityContext:\n"
                         "        seccompProfile:\n          type: RuntimeDefault\n"), head
+
+
+# ------------------------------------------------------------------ only OpsPilot's alerts reach the agent (P1)
+def test_every_opspilot_rule_carries_the_opspilot_label():
+    text = (CHART / "templates" / "prometheusrule.yaml").read_text(encoding="utf-8")
+    blocks = re.split(r"\n\s+- alert: ", text)[1:]
+    assert blocks
+    for block in blocks:
+        labels = re.search(r"\n\s+labels:\n((?:\s{12}\w+: .*\n)+)", block).group(1)
+        assert 'opspilot: "true"' in labels, block.split("\n", 1)[0]
+
+
+def test_alertmanager_routes_only_opspilot_rules_to_the_agent():
+    (route,) = [r for r in _kps()["alertmanager"]["config"]["route"]["routes"] if r["receiver"] == "opspilot-agent"]
+    assert set(route["matchers"]) == {'namespace="opspilot"', 'opspilot="true"'}
+
+
+def test_sim_alerts_carry_the_opspilot_label():
+    from simcluster import observe
+    from simcluster.ops import apply_op
+    from simcluster.state import baseline
+
+    state = baseline("dev")
+    apply_op(state, {"op": "set_image", "target": "orders", "tag": "1.1.0"})
+    alerts = observe.firing_alerts(state)
+    assert alerts and all(a["labels"]["opspilot"] == "true" for a in alerts)

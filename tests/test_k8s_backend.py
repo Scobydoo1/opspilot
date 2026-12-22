@@ -65,6 +65,7 @@ def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"traces": [{"traceID": "4bf92f3577b34da6a3ce929d0e0e4736", "rootServiceName": "gateway",
                                                      "rootTraceName": "POST /orders", "durationMs": 3050}]})
     if path == "/api/v2/alerts":
+        assert request.url.params.get_list("filter") == ['namespace="opspilot"', 'opspilot="true"']
         return httpx.Response(200, json=[{"labels": {"alertname": "PodRestartLoop", "severity": "critical",
                                                       "namespace": "opspilot", "pod": "orders-abc-1"},
                                            "annotations": {"summary": "Pod orders-abc-1 is restarting"},

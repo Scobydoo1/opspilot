@@ -385,7 +385,7 @@ def render_alert_text(template: str, labels: dict, value: float | None = None, t
 
 def _alert(state: SimState, name: str, value: float | None = None, threshold: float | None = None,
            **labels) -> dict:
-    labels = {"alertname": name, "severity": _SEVERITY[name], "namespace": NAMESPACE, **labels}
+    labels = {"alertname": name, "severity": _SEVERITY[name], "namespace": NAMESPACE, "opspilot": "true", **labels}
     fp = _hex(json.dumps(labels, sort_keys=True), 16)
     summary, description = (render_alert_text(t, labels, value, threshold) for t in ALERT_TEXT[name])
     return {

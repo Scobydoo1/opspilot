@@ -57,8 +57,9 @@ alertmanager:
       repeat_interval: 1h
       routes:
         - receiver: opspilot-agent
-          matchers:
+          matchers:  # OpsPilot's own rules only (deploy/helm/opspilot/templates/prometheusrule.yaml)
             - namespace="opspilot"
+            - opspilot="true"
           group_by: [alertname, service]
           group_wait: 30s
           group_interval: 5m

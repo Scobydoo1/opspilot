@@ -292,7 +292,7 @@ class K8sBackend(Backend):
     def get_alerts(self) -> str:
         try:
             alerts = self._get(f"{self.alertmanager_url}/api/v2/alerts", active="true", silenced="false",
-                               inhibited="false", filter=f'namespace="{self.namespace}"')
+                               inhibited="false", filter=[f'namespace="{self.namespace}"', 'opspilot="true"'])
         except httpx.HTTPError as exc:
             return self._http_error("alertmanager", self.alertmanager_url, exc)
         return text.alerts_text(alerts)

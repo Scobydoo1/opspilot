@@ -12,12 +12,14 @@ import time
 import httpx
 
 NAMESPACE = "opspilot"
+# OpsPilot's own rules carry opspilot="true"; kube-prometheus-stack's default rules
+# (KubePodCrashLooping, ...) also fire for pods in the namespace but are left out.
 
 
 def active_alerts(http: httpx.Client, url: str, namespace: str = NAMESPACE) -> list[dict]:
     resp = http.get(f"{url.rstrip('/')}/api/v2/alerts",
                     params={"active": "true", "silenced": "false", "inhibited": "false",
-                            "filter": f'namespace="{namespace}"'})
+                            "filter": [f'namespace="{namespace}"', 'opspilot="true"']})
     resp.raise_for_status()
     return resp.json()
 

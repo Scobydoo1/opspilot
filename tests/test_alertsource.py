@@ -11,7 +11,8 @@ def client(responses):
 
     def handler(request):
         calls.append(request)
-        assert request.url.params["filter"] == 'namespace="opspilot"'
+        # only OpsPilot's own rules, not kube-prometheus-stack's defaults for pods in the namespace (P1)
+        assert request.url.params.get_list("filter") == ['namespace="opspilot"', 'opspilot="true"']
         return httpx.Response(200, json=responses[min(len(calls) - 1, len(responses) - 1)])
 
     return httpx.Client(transport=httpx.MockTransport(handler)), calls
