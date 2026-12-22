@@ -63,7 +63,7 @@ The agent CLI, `make demo` and the eval first check the Claude credentials with 
 
 ## Results
 
-Two eval runs so far, both with Claude Haiku 5.5 (`claude-haiku-5-5`, effort medium) and both from git `469ef0a`: one run per incident on the kind cluster (3 h 10 min of wall time, $0.08) and three runs per incident on the simulated cluster ($0.18). Haiku was used to keep the API budget small; one run per incident on `k8s` is a small sample. The agent ran in no-action mode: it proposed fixes, nothing was executed.
+Two eval runs so far, both with Claude Haiku 5.5 (`claude-haiku-5-5`, effort medium) and both from git `469ef0a`: one run per incident on the kind cluster (3 h 10 min of wall time, $0.08) and three runs per incident on the simulated cluster ($0.18). Haiku was used to keep the API budget small; one run per incident on `k8s` is a small sample. The agent ran in no-action mode: it proposed fixes, nothing was executed. The k6 line under the tables is a 2-minute baseline at 20 requests/s sent from inside the cluster with no fault injected (`python -m evals.k6_baseline`, git `e268f95`, after the gateway fix).
 
 The tables between the markers are generated from `evals/results/` by `python -m evals.report <results.csv> [...] --readme README.md`, which also states the backend, model, run status and run count. It refuses scripted and human runs, and runs that were interrupted, aborted, are short of the planned runs or ran from a git tree with uncommitted changes; `--allow-partial` publishes such a run with its status and a dirty flag in the table. `python -m evals.cv_line` refuses all of these, with no override. The grader (`evals/grader.py`) checks the action's arguments too (postgres back to exactly 1 replica, connection exhaustion fixed by scaling down to 2 or fewer), needs one fix per cause in the two-fault incidents and `escalate=true` where the agent must escalate; these rules were tightened on 2026-12-21, before any model result existed, and have not changed since. The `sim` numbers come from the simulated cluster and are not cluster numbers.
 
@@ -177,6 +177,8 @@ Source: `evals/results/2026-12-22-sim-claude-haiku-5-5/results.csv` (written by 
 | INC-30 | 0/3 | 3 | 0 | 0 | 3/3 | 0 |
 
 "wrong" includes 0 run(s) where the expected alert never fired (no_alert). error (the harness or the LLM API failed) and env_unhealthy (the cluster was not healthy before the run, so the agent was not run) are shown separately, as in summary.md, not as wrong; every run counts in the run totals, so they lower the correct rate.
+
+Load test (k6): p95 28 ms, 20.0 req/s, failed 0.00% (source: `evals/results/2026-12-22-k8s-k6-20rps/summary.json`).
 <!-- EVAL:END -->
 
 ### Reading the results

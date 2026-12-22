@@ -1,0 +1,17 @@
+{
+ "kind": "k6 load test",
+ "backend": "k8s",
+ "model": null,
+ "status": "complete",
+ "rate_rps": 20,
+ "duration": "2m",
+ "target": "http://gateway:8000 (in-cluster Service, no port-forward)",
+ "fault_injected": null,
+ "k6_image": "grafana/k6:0.57.0",
+ "script": "loadtest/orders.js",
+ "git_sha": "e268f958f00b4f499ef6d2e7d0688f04b4e4b203",
+ "git_dirty": false,
+ "started_at": "2026-12-22T15:29:31.595670+00:00",
+ "finished_at": "2026-12-22T15:31:36.438163+00:00",
+ "produced_by": "python -m evals.k6_baseline"
+}
