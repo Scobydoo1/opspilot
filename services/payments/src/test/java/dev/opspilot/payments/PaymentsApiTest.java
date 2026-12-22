@@ -62,6 +62,20 @@ class PaymentsApiTest {
     }
 
     @Test
+    void amountsBeyondTheColumnAndBadCurrenciesAre422() throws Exception {
+        // audit L4: 1e300 overflowed numeric(19,2) and came back as a 500
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"order_id\": 1, \"amount\": 1e300}"))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"order_id\": 1, \"amount\": 1000000.01}"))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"order_id\": 1, \"amount\": 5, \"currency\": \"DOLLARS\"}"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
     void missingOrMalformedBodyIs422() throws Exception {
         mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content("{\"amount\": 5}"))
                 .andExpect(status().isUnprocessableEntity());

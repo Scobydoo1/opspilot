@@ -1,3 +1,4 @@
+import pytest
 import httpx
 from sqlalchemy import event, select
 from sqlalchemy.exc import OperationalError
@@ -52,10 +53,25 @@ def test_post_order_inserts_and_approves(make_client):
     assert row["payment_status"] == "APPROVED" and row["request_id"] == "rid-1"
 
 
-def test_validation_422(make_client):
+@pytest.mark.parametrize("payload", [{"item": "x", "amount": 0}, {"item": "x", "amount": 1e300},
+                                     {"item": "x" * 201, "amount": 1}])
+def test_validation_422(make_client, payload):
     client, _ = make_client()
-    assert client.post("/orders", json={"item": "x", "amount": 0}).status_code == 422
+    assert client.post("/orders", json=payload).status_code == 422
     assert rows(client) == []
+
+
+def test_infinite_amount_is_422(make_client):
+    client, _ = make_client()
+    r = client.post("/orders", content=b'{"item": "x", "amount": Infinity}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 422 and rows(client) == []
+
+
+def test_large_bodies_are_413(make_client):
+    client, _ = make_client()
+    r = client.post("/orders", content=b'{"item": "' + b"x" * 20_000 + b'", "amount": 1}',
+                    headers={"Content-Type": "application/json"})
+    assert r.status_code == 413 and rows(client) == []
 
 
 def test_payments_5xx_gives_502_row_failed(make_client):

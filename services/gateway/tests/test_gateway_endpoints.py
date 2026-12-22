@@ -17,21 +17,22 @@ def test_ready_ok_when_orders_healthy(make_client, orders_ok):
     assert rec.requests[0].url.path == "/health"
 
 
-def test_ready_503_when_orders_unhealthy(make_client, orders_ok):
+def test_ready_503_when_orders_unhealthy(make_client, orders_ok, capsys):
     client, _ = make_client(lambda req: httpx.Response(503, json={}))
     r = client.get("/ready")
     assert r.status_code == 503
-    body = r.json()
-    assert body["status"] == "not ready" and body["reason"]
+    assert r.json() == {"status": "not ready"}  # the reason goes to the log, not to callers
+    assert "orders /health returned 503" in capsys.readouterr().out
 
 
-def test_ready_503_when_orders_unreachable(make_client, orders_ok):
+def test_ready_503_when_orders_unreachable(make_client, orders_ok, capsys):
     def boom(req):
         raise httpx.ConnectError("connection refused")
     client, _ = make_client(boom)
     r = client.get("/ready")
     assert r.status_code == 503
-    assert "connection refused" in r.json()["reason"]
+    assert "connection refused" not in r.text
+    assert "connection refused" in capsys.readouterr().out
 
 
 def test_metrics_exposed(make_client, orders_ok):
@@ -82,11 +83,28 @@ def test_orders_unreachable_gives_502(capsys, make_client, orders_ok):
 
 
 @pytest.mark.parametrize("payload", [{"item": "b", "amount": 0}, {"item": "b", "amount": -2},
-                                     {"item": "", "amount": 1}, {"amount": 1}])
+                                     {"item": "", "amount": 1}, {"amount": 1},
+                                     {"item": "b", "amount": 1e300}, {"item": "b", "amount": 1_000_001},
+                                     {"item": "x" * 201, "amount": 1}])
 def test_validation_422(payload, make_client, orders_ok):
     client, rec = make_client(orders_ok)
     assert client.post("/orders", json=payload).status_code == 422
     assert rec.requests == []
+
+
+@pytest.mark.parametrize("raw", [b'{"item": "b", "amount": Infinity}', b'{"item": "b", "amount": NaN}'])
+def test_infinite_amounts_are_422_not_502(raw, make_client, orders_ok):
+    # audit L4: Infinity passed gt=0, then failed JSON encoding on the way to orders and became a 502
+    client, rec = make_client(orders_ok)
+    r = client.post("/orders", content=raw, headers={"Content-Type": "application/json"})
+    assert r.status_code == 422 and rec.requests == []
+
+
+def test_large_bodies_are_413(make_client, orders_ok):
+    client, rec = make_client(orders_ok)
+    r = client.post("/orders", content=b'{"item": "' + b"x" * 20_000 + b'", "amount": 1}',
+                    headers={"Content-Type": "application/json"})
+    assert r.status_code == 413 and rec.requests == []
 
 
 def test_orders_non_json_body_gives_502(make_client, orders_ok, capsys):
