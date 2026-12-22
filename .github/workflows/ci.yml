@@ -106,6 +106,7 @@ jobs:
       contents: read
       packages: write
     strategy:
+      fail-fast: false  # one service's flaky registry download must not cancel the others
       matrix:
         service: [gateway, orders, payments]
     env:
@@ -126,6 +127,9 @@ jobs:
           context: services/${{ matrix.service }}
           load: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
+          # layer cache across runs: the dependency download (pip / Maven Central) runs once per lock change
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
       - name: Scan the image before it is pushed (fixable HIGH/CRITICAL fail the job)
         run: >-
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" "$TRIVY_IMAGE"
@@ -138,6 +142,7 @@ jobs:
           push: true
           sbom: true
           provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.service }}
           tags: ${{ env.IMAGE }}:${{ github.sha }}
       - name: Build and push (release with a bug, APP_VARIANT=buggy, tag = 1.1.0)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
@@ -147,6 +152,7 @@ jobs:
           sbom: true
           provenance: mode=max
           build-args: APP_VARIANT=buggy
+          cache-from: type=gha,scope=${{ matrix.service }}
           tags: ${{ env.IMAGE }}:1.1.0
 
   bump-gitops:
