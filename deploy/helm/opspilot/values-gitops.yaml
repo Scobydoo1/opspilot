@@ -1,7 +1,7 @@
 # Used by Argo CD. CI rewrites the "tag:" line below to the commit sha
 # (sed 's|^  tag: .*|  tag: "<sha>"|'), keep its format.
-# Replace OWNER with your GitHub user/org (lowercase).
+# Images CI pushes for the upstream repo; a fork uses its own user/org (lowercase).
 image:
-  registry: ghcr.io/OWNER
+  registry: ghcr.io/scobydoo1
   pullPolicy: IfNotPresent
   tag: "dev"

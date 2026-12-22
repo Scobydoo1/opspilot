@@ -21,10 +21,11 @@ kubectl -n argocd rollout status deploy/argocd-server
 
 ## Apply the app
 
-1. Edit `application.yaml`: replace `REPLACE_ME` with your GitHub user/org.
-2. Edit `deploy/helm/opspilot/values-gitops.yaml`: replace `OWNER` with the same
-   (lowercase) owner. The GHCR packages must be public, or add an image pull
-   secret.
+1. `application.yaml` points at `github.com/Scobydoo1/opspilot`; in a fork, put
+   your GitHub user/org there instead.
+2. `deploy/helm/opspilot/values-gitops.yaml` pulls from `ghcr.io/scobydoo1`; in a
+   fork, use the same (lowercase) owner. The GHCR packages must be public, or add
+   an image pull secret.
 3. Make sure Secret `db-credentials` exists in `opspilot` (Terraform creates it).
 4. `kubectl apply -f deploy/argocd/application.yaml`
 

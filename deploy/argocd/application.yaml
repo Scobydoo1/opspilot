@@ -6,8 +6,8 @@ metadata:
 spec:
   project: default
   source:
-    # Replace REPLACE_ME with your GitHub user/org (your fork of this repo).
-    repoURL: https://github.com/REPLACE_ME/opspilot.git
+    # Points at the upstream repo; a fork replaces Scobydoo1 with its own user/org.
+    repoURL: https://github.com/Scobydoo1/opspilot.git
     targetRevision: HEAD
     path: deploy/helm/opspilot
     helm:
