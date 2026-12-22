@@ -179,6 +179,70 @@ make down             # helm uninstall the app (keeps namespace and secret)
 make cluster-delete   # delete the kind cluster
 ```
 
+### 4.6 Windows 11 with Docker Desktop, no Ubuntu and no make
+
+The published k8s results were produced this way. Docker Desktop still runs on WSL2 (it turns on the Virtual Machine Platform feature, which needs a reboot), but nothing runs inside an Ubuntu distro. Install from PowerShell:
+
+```powershell
+winget install -e --id Docker.DockerDesktop
+winget install -e --id Kubernetes.kind
+winget install -e --id Kubernetes.kubectl
+winget install -e --id Helm.Helm
+```
+
+Start Docker Desktop once and wait until the engine is running, then open a new Git Bash in the repo (winget puts kind, kubectl and helm under `%LOCALAPPDATA%\Microsoft\WinGet\Packages`; if a new shell still cannot find them, add those folders to `PATH`). The make targets of 4.3 as plain commands:
+
+```bash
+py -3.12 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-dev.txt
+cp .env.example .env    # set OPSPILOT_WEBHOOK_TOKEN as in 4.3, plus Claude credentials
+kind create cluster --config deploy/kind/kind-config.yaml
+for s in gateway orders payments; do
+  docker build -t opspilot-$s:dev services/$s
+  docker build --build-arg APP_VARIANT=buggy -t opspilot-$s:1.1.0 services/$s
+  kind load docker-image --name opspilot opspilot-$s:dev opspilot-$s:1.1.0
+done
+kubectl create namespace opspilot
+kubectl -n opspilot create secret generic db-credentials \
+  --from-literal=postgres-password="$(openssl rand -hex 16)" \
+  --from-literal=orders-password="$(openssl rand -hex 16)" \
+  --from-literal=payments-password="$(openssl rand -hex 16)" >/dev/null
+helm upgrade --install opspilot deploy/helm/opspilot -n opspilot -f deploy/helm/opspilot/values-dev.yaml \
+  --set image.tag=dev --set serviceMonitor.enabled=false --set alerts.enabled=false --wait --timeout 10m
+```
+
+Observability (`make observability`). Windows kubectl cannot read `/dev/stdin`, so the webhook Secret is built by Python and piped to `kubectl apply -f -`; the token is never printed:
+
+```bash
+kubectl create namespace observability
+.venv/Scripts/python -c "import base64, json, os; from agent.dotenv import load_dotenv; load_dotenv('.env'); t = os.environ['OPSPILOT_WEBHOOK_TOKEN'].encode(); print(json.dumps({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'opspilot-webhook-token', 'namespace': 'observability'}, 'data': {'token': base64.b64encode(t).decode()}}))" | kubectl apply -f -
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo add grafana https://grafana.github.io/helm-charts && helm repo update
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 67.9.0 \
+  -n observability -f deploy/observability/kube-prometheus-stack.yaml --wait --timeout 15m
+helm upgrade --install loki grafana/loki --version 6.24.0 -n observability -f deploy/observability/loki.yaml --wait --timeout 10m
+helm upgrade --install promtail grafana/promtail --version 6.16.6 -n observability -f deploy/observability/promtail.yaml --wait --timeout 10m
+helm upgrade --install tempo grafana/tempo --version 1.14.0 -n observability -f deploy/observability/tempo.yaml --wait --timeout 10m
+# now the CRDs exist: deploy again with ServiceMonitors and alert rules
+helm upgrade --install opspilot deploy/helm/opspilot -n opspilot -f deploy/helm/opspilot/values-dev.yaml --set image.tag=dev --wait
+```
+
+Port-forwards (`make port-forward`). Chaos restarts pods, and a `kubectl port-forward` to a pod that went away exits, so keep each one in a loop; leave this running in a second Git Bash window:
+
+```bash
+pf() { while true; do kubectl -n "$1" port-forward "svc/$2" "$3"; sleep 2; done; }
+pf observability kube-prometheus-stack-prometheus 9090:9090 & pf observability kube-prometheus-stack-alertmanager 9093:9093 &
+pf observability kube-prometheus-stack-grafana 3000:80 & pf observability loki 3100:3100 &
+pf observability tempo 3200:3100 & pf opspilot gateway 8000:8000 & wait
+```
+
+Then the eval (`make eval`; one run per incident with Haiku took 3 h 10 min and cost $0.08, see `evals/results/2026-12-22-k8s-claude-haiku-5-5/summary.md`):
+
+```bash
+.venv/Scripts/python -m evals.run_eval --backend k8s --runs 1 --model claude-haiku-5-5
+```
+
+`make agent` is not needed for the eval, which polls Alertmanager. To let Alertmanager push to the agent under Docker Desktop, see the `host.docker.internal` note in 4.4.
+
 ## 5. Docker Compose without Kubernetes
 
 `docker compose up --build` starts PostgreSQL and the three services on ports 8000-8002 for working on the services alone. The agent and chaos need a cluster or `sim`.
