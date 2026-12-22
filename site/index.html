@@ -189,7 +189,7 @@ footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rul
     <h2>Measured on 30 seeded incidents</h2>
     <p class="sub">Eleven kinds of fault, from a database scaled to zero to a wrong readiness probe, each with an answer key the agent never sees. The grading rules were fixed before the first run.</p>
     <table>
-      <thead><tr><th>Metric</th><th>kind cluster</th><th>Simulated cluster</th></tr></thead>
+      <thead><tr><th>Metric</th><th>kind cluster,<br>agent version 1</th><th>Simulated cluster,<br>agent version 2</th></tr></thead>
       <tbody id="eval-rows"></tbody>
     </table>
     <p class="cap" id="eval-cap"></p>
@@ -382,14 +382,14 @@ footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rul
   const rows = [
     ["Root cause found", k.correct, s.correct, true],
     ["Acceptable fix proposed (or, correctly, none)", k.action_ok, s.action_ok],
-    ["Unsafe proposals", k.unsafe, s.unsafe + " (scaling postgres where it should only hand over; only the approval prompt stops it)"],
+    ["Unsafe proposals", k.unsafe, s.unsafe + (s.unsafe === "0" ? "" : " (a simulator bug showed postgres as down; fixed since)")],
     ["Median time to diagnosis", k.median_s, s.median_s],
     ["Tool calls per diagnosis (mean)", k.tool_calls, s.tool_calls],
     ["Total model cost for the eval", k.cost, s.cost],
     ["Runs per incident", k.runs, s.runs],
   ];
   $("eval-rows").innerHTML = rows.map(([m, a, b, big]) => `<tr><td>${m}</td><td class="${big ? "big" : "num"}">${esc(a)}</td><td class="num">${esc(b)}</td></tr>`).join("");
-  $("eval-cap").innerHTML = `Model ${esc(k.model)}. Sources: <code>${esc(k.source)}</code> and <code>${esc(s.source)}</code>. Simulated numbers come from an in-repo model of the cluster and are not cluster numbers. Load baseline (k6, ${D.k6.rate} req/s): p95 ${D.k6.p95_ms} ms, p99 ${D.k6.p99_ms} ms, ${D.k6.failed * 100}% failed (<code>${esc(D.k6.source)}</code>).`;
+  $("eval-cap").innerHTML = `Model ${esc(k.model)}. Sources: <code>${esc(k.source)}</code> and <code>${esc(s.source)}</code>. The columns are not comparable: version 2 (git ${esc(s.git)}) clarifies the fault categories, checks for a second fault and has not finished a cluster run yet; version 1 (git ${esc(k.git)}) scored 61/90 on the simulator. Simulated numbers come from an in-repo model of the cluster and are not cluster numbers. Load baseline (k6, ${D.k6.rate} req/s): p95 ${D.k6.p95_ms} ms, p99 ${D.k6.p99_ms} ms, ${D.k6.failed * 100}% failed (<code>${esc(D.k6.source)}</code>).`;
 })();
 </script>
 </body>

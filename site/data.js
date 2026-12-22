@@ -354,6 +354,7 @@ window.OPSPILOT = {
  },
  "eval": {
   "k8s": {
+   "git": "469ef0a",
    "source": "evals/results/2026-12-22-k8s-claude-haiku-5-5/summary.md",
    "backend": "k8s",
    "model": "claude-haiku-5-5",
@@ -368,18 +369,19 @@ window.OPSPILOT = {
    "cost": "$0.0770"
   },
   "sim": {
-   "source": "evals/results/2026-12-22-sim-claude-haiku-5-5/summary.md",
+   "git": "41b7e5a",
+   "source": "evals/results/2026-12-22-sim-claude-haiku-5-5-2/summary.md",
    "backend": "sim",
    "model": "claude-haiku-5-5",
    "runs": 3,
-   "correct": "61/90 (68%)",
-   "partial": "12/90",
-   "wrong": "17/90",
-   "action_ok": "82/90",
-   "unsafe": "2",
-   "median_s": "9.3 s",
-   "tool_calls": "6.4",
-   "cost": "$0.1831"
+   "correct": "90/90 (100%)",
+   "partial": "0/90",
+   "wrong": "0/90",
+   "action_ok": "90/90",
+   "unsafe": "0",
+   "median_s": "9.0 s",
+   "tool_calls": "7.2",
+   "cost": "$0.1898"
   }
  },
  "k6": {

@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "evals" / "results"
 K8S_EVAL = RESULTS / "2026-12-22-k8s-claude-haiku-5-5"
-SIM_EVAL = RESULTS / "2026-12-22-sim-claude-haiku-5-5"
+SIM_EVAL = RESULTS / "2026-12-22-sim-claude-haiku-5-5-2"  # a newer agent version than K8S_EVAL
 K6 = RESULTS / "2026-12-22-k8s-k6-20rps" / "summary.json"
 
 
@@ -33,6 +33,7 @@ def eval_block(path: Path) -> dict:
     t = summary_table(path / "summary.md")
     meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
     return {
+        "git": meta["git_sha"][:7],
         "source": str(path.relative_to(ROOT)).replace("\\", "/") + "/summary.md",
         "backend": meta.get("backend"), "model": meta.get("model"),
         "runs": meta.get("runs_per_incident") or meta.get("runs"),
