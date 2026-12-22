@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from mcp_server.backends.base import Backend
+from mcp_server.redaction import redact
 from mcp_server.text import truncate
 
 MAX_LOKI_MINUTES = 360  # query_loki look-back is clamped to 1-360 minutes
@@ -15,10 +16,10 @@ READ_ONLY_NAMES = ("get_alerts", "get_pods", "describe_pod", "rollout_history", 
 
 
 def _guard(fn: Callable[[], str]) -> str:
-    try:
-        return truncate(fn())
+    try:  # redact first: a cut through a URL password or a PEM key would leave part of it unmatched
+        return truncate(redact(fn()))
     except Exception as exc:  # a tool error is an observation for the agent, not a crash
-        return f"error: {type(exc).__name__}: {exc}"
+        return truncate(redact(f"error: {type(exc).__name__}: {exc}"))
 
 
 def make_read_only_tools(backend: Backend) -> dict[str, Callable[..., str]]:

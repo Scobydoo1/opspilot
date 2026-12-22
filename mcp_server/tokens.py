@@ -106,14 +106,14 @@ class NonceRegistry:
 def verify(token: str, tool: str, args: dict, key: str, registry: NonceRegistry,
            now: float | None = None) -> dict:
     """Return the payload or raise InvalidToken. Consumes the token."""
-    if not key:
-        raise InvalidToken("approval key not configured on the server")
+    if not key or len(key) < 16:  # the same floor as mint(): a short key can be guessed
+        raise InvalidToken("approval key missing or shorter than 16 characters on the server")
     now = time.time() if now is None else now
     try:
         body, sig = token.split(".", 1)
     except (AttributeError, ValueError):
         raise InvalidToken("malformed token") from None
-    if not hmac.compare_digest(_sign(body, key), sig):
+    if not hmac.compare_digest(_sign(body, key).encode(), sig.encode("utf-8", "replace")):  # bytes: any sig
         raise InvalidToken("bad signature")
     try:
         payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))

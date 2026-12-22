@@ -50,7 +50,8 @@ def test_http_post_queues_alert():
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
             assert resp.status == 200
         assert q.get(timeout=1)["groupKey"] == PAYLOAD["groupKey"]
-        bad = urllib.request.Request(f"http://127.0.0.1:{port}/alerts", data=b"{not json", method="POST")
+        bad = urllib.request.Request(f"http://127.0.0.1:{port}/alerts", data=b"{not json", method="POST",
+                                     headers={"Content-Type": "application/json"})
         try:
             urllib.request.urlopen(bad, timeout=5)
             raise AssertionError("expected 400")
@@ -158,7 +159,7 @@ def test_alert_queue_full_is_not_a_duplicate():
 ])
 def test_content_length_guard(server, length, code):
     _, port = server()
-    head = b"POST /alerts HTTP/1.1\r\nHost: x\r\n" + (b"" if length is None else f"Content-Length: {length}\r\n".encode())
+    head = b"POST /alerts HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n" + (b"" if length is None else f"Content-Length: {length}\r\n".encode())
     assert code in raw(port, head + b"\r\n")
 
 
@@ -166,7 +167,8 @@ def test_handler_times_out_a_slow_body(server):
     assert webhook.REQUEST_TIMEOUT_S == 10
     _, port = server(timeout=0.5)
     t0 = time.monotonic()
-    line = raw(port, b"POST /alerts HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{", timeout=5)
+    line = raw(port, b"POST /alerts HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                     b"Content-Length: 100\r\n\r\n{", timeout=5)
     assert time.monotonic() - t0 < 4 and (line == b"" or b"408" in line)
 
 

@@ -27,17 +27,17 @@ CALL_TIMEOUT_S = 120
 _CHILD_ENV_NAMES = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
                     "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL",
                     "KUBECONFIG", "KUBE_CONTEXT", "IMAGE_TAG", "TOOL_MAX_CHARS", "VIRTUAL_ENV",
+                    "PROMETHEUS_URL", "LOKI_URL", "TEMPO_URL", "ALERTMANAGER_URL",
+                    "OPSPILOT_BACKEND", "OPSPILOT_NAMESPACE", "OPSPILOT_AGENT_CONTEXT", "OPSPILOT_APPROVAL_KEY",
+                    "OPSPILOT_SIM_STATE", "OPSPILOT_NONCE_FILE",
                     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
-_CHILD_ENV_DENY = {"OPSPILOT_WEBHOOK_TOKEN"}
 
 
 def child_environment(environ=None) -> dict[str, str]:
-    """The allowlisted part of the environment for the MCP server child: the
-    names above, OPSPILOT_* (backend, approval key, sim state, nonce file) except
-    the webhook token, and *_URL (Prometheus, Loki, Tempo, Alertmanager)."""
+    """The allowlisted part of the environment for the MCP server child: the names
+    above and nothing else (no ANTHROPIC_API_KEY, webhook token, DATABASE_URL, ...)."""
     environ = os.environ if environ is None else environ
-    return {k: v for k, v in environ.items()
-            if k not in _CHILD_ENV_DENY and (k in _CHILD_ENV_NAMES or k.startswith("OPSPILOT_") or k.endswith("_URL"))}
+    return {k: v for k, v in environ.items() if k in _CHILD_ENV_NAMES}
 
 
 class MCPTools:

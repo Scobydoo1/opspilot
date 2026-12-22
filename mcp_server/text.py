@@ -6,6 +6,8 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
+from mcp_server.redaction import hide_value
+
 DEFAULT_MAX_CHARS = 4000
 ALLOWED_NAMESPACES = ("opspilot", "observability")
 
@@ -53,6 +55,12 @@ def pods_table(rows: list[dict]) -> str:
                  [[r["name"], r["ready"], r["status"], r["restarts"], r["age"], r["image"]] for r in rows])
 
 
+def _env(k: str, v) -> str:
+    """An env value as shown in a diff: literal values of secret-like names (DB_PASSWORD,
+    API_TOKEN) are hidden; references such as <from secret> stay."""
+    return "<literal value hidden>" if hide_value(k, v) else v
+
+
 def template_diff(old: dict | None, new: dict) -> str:
     """Human summary of what changed between two pod templates
     (keys: image, env (dict), cpu_limit, memory_limit, readiness_path, restarted_at)."""
@@ -68,11 +76,11 @@ def template_diff(old: dict | None, new: dict) -> str:
     oe, ne = old.get("env", {}), new.get("env", {})
     for k in sorted(set(oe) | set(ne)):
         if k not in oe:
-            changes.append(f"env +{k}={ne[k]}")
+            changes.append(f"env +{k}={_env(k, ne[k])}")
         elif k not in ne:
             changes.append(f"env -{k}")
         elif oe[k] != ne[k]:
-            changes.append(f"env {k} {oe[k]} -> {ne[k]}")
+            changes.append(f"env {k} {_env(k, oe[k])} -> {_env(k, ne[k])}")
     for key, label in (("cpu_limit", "cpu limit"), ("memory_limit", "memory limit"),
                        ("readiness_path", "readiness path")):
         if old.get(key) != new.get(key):

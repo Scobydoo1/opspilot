@@ -44,8 +44,68 @@ def format_diagnosis(d: dict) -> str:
 
 
 def label_for(alert: dict) -> str:
-    names = sorted({a.get("labels", {}).get("alertname", "alert") for a in alert.get("alerts", []) or []})
-    return "-".join(names) or "alert"
+    """The alert names, for the terminal and the log file name. They come from the alert,
+    so control characters are replaced (a forged name could otherwise draw a fake prompt)
+    and the result is capped."""
+    alerts = alert.get("alerts") if isinstance(alert.get("alerts"), list) else []
+    names = sorted({str((a.get("labels") or {}).get("alertname", "alert")) for a in alerts if isinstance(a, dict)})
+    return printable("-".join(names) or "alert").replace("\n", "?")[:120]
+
+
+def _history_rows(history: str) -> tuple[int | None, dict[int, dict]]:
+    """Parse rollout_history's table (mcp_server.text.history_table): the current
+    revision and, per revision, its image and changes. Columns are cut at the header
+    positions, since values (ages, changes) contain spaces."""
+    lines = history.splitlines()
+    head = next((i for i, line in enumerate(lines) if line.startswith("REVISION")), None)
+    if not lines or head is None or "current revision" not in lines[0]:
+        return None, {}
+    try:
+        current = int(lines[0].split("current revision", 1)[1].split()[0])
+    except (IndexError, ValueError):
+        return None, {}
+    names = ["REVISION", "CREATED", "IMAGE", "READY", "CHANGES"]
+    starts = [lines[head].find(n) for n in names]
+    if -1 in starts:
+        return current, {}
+    rows = {}
+    for line in lines[head + 1:]:
+        cells = [line[a:b].strip() for a, b in zip(starts, starts[1:] + [len(line)])]
+        if cells[0].isdigit():
+            rows[int(cells[0])] = {"image": cells[2], "changes": cells[4]}
+    return current, rows
+
+
+def resolve_rollbacks(actions: list[dict], tools) -> list[dict]:
+    """Before a human is asked: for each proposed rollback, read the rollout history
+    (the runner does this, not the model), turn revision 0 ("the previous one") into a
+    concrete revision number, and describe what that revision runs. The token then
+    binds the revision the human saw, not whatever "previous" means when it runs."""
+    out = []
+    for action in actions or []:
+        args = action.get("args") if isinstance(action, dict) else None
+        if not (isinstance(action, dict) and action.get("tool") == "rollback" and isinstance(args, dict)
+                and isinstance(args.get("deployment"), str) and type(args.get("revision")) is int):
+            out.append(action)
+            continue
+        history = str(tools.call("rollout_history", {"deployment": args["deployment"]}))
+        current, rows = _history_rows(history)
+        revision = args["revision"]
+        if current is None:
+            target = f"could not read the rollout history ({history.splitlines()[0][:120] if history else 'empty'})"
+        else:
+            if revision == 0:
+                earlier = [r for r in rows if r < current]
+                revision = max(earlier) if earlier else 0
+            row = rows.get(revision)
+            if row is None:
+                target = (f"revision {revision} is not in the rollout history (current revision {current}); "
+                          "kubectl will refuse it")
+            else:
+                target = (f"revision {revision}: image {row['image']}; changes vs its previous revision: "
+                          f"{row['changes']} (current revision {current})")
+        out.append({**action, "args": {**args, "revision": revision}, "target": target})
+    return out
 
 
 def usage_text(totals: dict) -> str:
@@ -77,7 +137,10 @@ def handle_alert(alert: dict, mode: str = "interactive", backend_name: str | Non
         print_fn(format_diagnosis(diagnosis))
 
         gate = ApprovalGate(mode, key, input_fn=input_fn, print_fn=print_fn)
-        approved = gate.review(diagnosis.get("proposed_actions", []))
+        proposed = diagnosis.get("proposed_actions", [])
+        if mode == "interactive":  # only a human reads the rollback target; the eval never asks
+            proposed = resolve_rollbacks(proposed, tools)
+        approved = gate.review(proposed)
         log.set_approvals(gate.decisions)
 
         actions = []

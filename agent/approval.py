@@ -13,6 +13,8 @@ validated tool and arguments, never from model text.
 
 from __future__ import annotations
 
+import os
+import sys
 from dataclasses import dataclass
 
 from agent.guardrails import printable, redact, validate_action
@@ -36,6 +38,27 @@ def describe(action: dict) -> str:
     args = action.get("args") or {}
     args = ", ".join(f"{k}={v}" for k, v in args.items()) if isinstance(args, dict) else str(args)
     return printable(f"{action.get('tool')}({args})")
+
+
+def discard_typeahead() -> None:
+    """Throw away keys typed before the question and reset terminal attributes. Alert
+    text is printed earlier in the session; if it ever drew a fake prompt, a 'y' typed
+    there must not answer the real one."""
+    try:
+        if sys.stdin is None or not sys.stdin.isatty():
+            return
+        if os.name == "nt":
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        else:
+            import termios
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+        if sys.stdout is not None and sys.stdout.isatty():
+            sys.stdout.write("\x1b[0m")
+            sys.stdout.flush()
+    except (OSError, ValueError, ImportError, AttributeError):
+        pass
 
 
 class ApprovalGate:
@@ -68,6 +91,9 @@ class ApprovalGate:
                 continue
             self.print_fn(f"\nProposed action: {describe(action)}\n"
                           f"  reason: {printable(redact(str(action.get('reason', ''))))}")
+            if action.get("target"):  # read from the cluster by the runner, not written by the model
+                self.print_fn(f"  target: {printable(redact(str(action['target'])))}")
+            discard_typeahead()
             try:
                 answer = self.input_fn(f"Approve {describe(action)}? [y/N] ")
             except (EOFError, KeyboardInterrupt):
