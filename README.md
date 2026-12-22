@@ -21,7 +21,7 @@ The approval flow step by step: [docs/approval-sequence.png](docs/approval-seque
 | Part | Stack |
 |---|---|
 | gateway, orders | Python 3.12, FastAPI |
-| payments | Java 21, Spring Boot 3 |
+| payments | Java 21, Spring Boot 4 |
 | database | PostgreSQL 16 (StatefulSet) |
 | deploy | Docker, kind, Helm, Argo CD, GitHub Actions to GHCR, Terraform for add-ons |
 | observability | Prometheus + Alertmanager, Grafana, Loki + Promtail, OpenTelemetry to Tempo |
@@ -243,7 +243,7 @@ Other changes: before submitting, the agent checks all three services for a seco
 - The agent is one foreground process: alerts queue in memory (lost on Ctrl+C), and approval is only y/n in that terminal (no Slack or remote approval).
 - Workloads run as single replicas with no PodDisruptionBudgets or preStop hooks. On the security side, NetworkPolicies deny all traffic in `opspilot` except gateway <- traffic generator and k6, gateway -> orders -> payments, orders and payments -> postgres, Prometheus scrapes, traces to Tempo and DNS (checked on the kind cluster: the other paths time out); every container runs as non-root with a read-only root filesystem, no privilege escalation, all capabilities dropped, the RuntimeDefault seccomp profile and no service account token; the ServiceMonitor uses `honorLabels: false`.
 - Postgres is a single StatefulSet replica with no backups, and its `serviceName` points at a ClusterIP Service rather than a headless one. Schemas come from Hibernate `ddl-auto=update` and SQLAlchemy `create_all`, not migrations.
-- Supply chain: base images, postgres, curl and k6 are pinned by digest, the OpenTelemetry Java agent by the SHA-256 GitHub publishes for its release, and every GitHub Action by commit. CI runs pip-audit and Trivy (vulnerabilities, secrets, misconfigurations; fixable HIGH/CRITICAL fail the build), scans each image before it is pushed, and attaches SBOM and provenance attestations; `.trivyignore` lists the accepted findings with reasons and expiry dates (two spring-webmvc CVEs fixed only in Spring Framework 7, for XsltView and SSE view fragments, which payments does not use). The app images themselves are still referenced by tag (`dev` or the commit sha), and Python tooling dependencies are version ranges with no lock file. Under Argo CD, `selfHeal` stays off on purpose (chaos changes live objects).
+- Supply chain: base images, postgres, curl and k6 are pinned by digest, the OpenTelemetry Java agent by the SHA-256 GitHub publishes for its release, and every GitHub Action by commit. CI runs pip-audit and Trivy (vulnerabilities, secrets, misconfigurations; fixable HIGH/CRITICAL fail the build), scans each image before it is pushed, and attaches SBOM and provenance attestations; `.trivyignore` is where an accepted finding would go, with a reason and an expiry date (none at the moment). The app images themselves are still referenced by tag (`dev` or the commit sha), and Python tooling dependencies are version ranges with no lock file. Under Argo CD, `selfHeal` stays off on purpose (chaos changes live objects).
 - CI runs tests, Helm templating and the security scans above; there is no lint or type check.
 - `make up` rebuilds and reloads every image each time.
 
