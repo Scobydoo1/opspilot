@@ -24,6 +24,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -102,19 +103,19 @@ spec:
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
+            runAsGroup: 10001
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          {{- if eq $name "payments" }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-          {{- end }}
-      {{- if eq $name "payments" }}
       volumes:
+        # the only writable path (JVM perf data and Tomcat work dirs in payments)
         - name: tmp
-          emptyDir: {}
-      {{- end }}
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -146,6 +147,7 @@ spec:
     - port: http
       path: /metrics
       interval: {{ $.Values.serviceMonitor.interval }}
-      honorLabels: true
+      # false: a scraped service cannot overwrite target labels such as namespace or pod
+      honorLabels: false
 {{- end }}
 {{- end }}

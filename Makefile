@@ -17,6 +17,9 @@ RUNS      ?= 3
 SERVICES  := gateway orders payments
 KUBECTL   := kubectl --context $(CONTEXT)
 HELM      := helm --kube-context $(CONTEXT)
+# Helm 4 applies server-side. Chaos changes fields with `kubectl set`, which then
+# own them, so an upgrade after chaos conflicts unless Helm may take them back.
+HELM_FORCE := $(shell helm version --short 2>/dev/null | grep -q '^v4' && echo --force-conflicts)
 
 # chart versions: keep in step with deploy/terraform/variables.tf
 KPS_VERSION      ?= 67.9.0
@@ -73,7 +76,7 @@ up: load secrets ## build, load into kind, helm upgrade --install the app
 	  echo "Run 'make observability' and then 'make up' again to add them."; \
 	  extra="--set serviceMonitor.enabled=false --set alerts.enabled=false"; \
 	fi; \
-	$(HELM) upgrade --install opspilot deploy/helm/opspilot -n $(NS) \
+	$(HELM) upgrade --install opspilot deploy/helm/opspilot -n $(NS) $(HELM_FORCE) \
 	  -f deploy/helm/opspilot/values-dev.yaml --set image.tag=$(TAG) $$extra --wait --timeout 10m
 	$(KUBECTL) -n $(NS) get pods
 

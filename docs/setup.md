@@ -226,6 +226,8 @@ helm upgrade --install tempo grafana/tempo --version 1.14.0 -n observability -f 
 helm upgrade --install opspilot deploy/helm/opspilot -n opspilot -f deploy/helm/opspilot/values-dev.yaml --set image.tag=dev --wait
 ```
 
+With Helm 4, an upgrade after chaos has run fails with `conflict with "kubectl-set"`: chaos changes fields with `kubectl set`, which then own them under server-side apply. Add `--force-conflicts` to that `helm upgrade` (`make up` does this by itself when it finds Helm 4).
+
 Port-forwards (`make port-forward`). Chaos restarts pods, and a `kubectl port-forward` to a pod that went away exits, so keep each one in a loop; leave this running in a second Git Bash window:
 
 ```bash

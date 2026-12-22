@@ -83,6 +83,16 @@ trafficgen:
     requests: {cpu: 10m, memory: 16Mi}
     limits: {cpu: 100m, memory: 64Mi}
 
+# NetworkPolicies (templates/networkpolicy.yaml): every pod in the namespace is
+# denied all traffic except gateway <- traffic generator / k6, gateway ->
+# orders -> payments, orders and payments -> postgres, Prometheus scrapes from
+# monitoringNamespace, traces to it on otlpPort, and DNS. Needs a CNI that
+# enforces NetworkPolicy (kind's kindnet does).
+networkPolicy:
+  enabled: true
+  monitoringNamespace: observability
+  otlpPort: 4318
+
 serviceMonitor:
   enabled: true
   interval: 15s

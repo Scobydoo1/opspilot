@@ -1,0 +1,197 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $mon := .Values.networkPolicy.monitoringNamespace }}
+{{- $gw := .Values.apps.gateway.port }}
+{{- $orders := .Values.apps.orders.port }}
+{{- $payments := .Values.apps.payments.port }}
+{{- $otlp := .Values.networkPolicy.otlpPort }}
+# No pod in this namespace accepts or opens a connection unless a policy below
+# allows it. Kubelet probes and kubectl port-forward/exec/logs come from the
+# node and are not affected. Needs a CNI that enforces NetworkPolicy (kind's
+# kindnet does).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Every pod may look names up in kube-dns.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# gateway: orders come from the traffic generator and the k6 Jobs (chaos load
+# and baseline); Prometheus scrapes it. It calls orders and sends traces.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchLabels:
+      app: gateway
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [trafficgen, k6-load, k6-baseline]}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $mon }}
+      ports:
+        - {protocol: TCP, port: {{ $gw }}}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: orders
+      ports:
+        - {protocol: TCP, port: {{ $orders }}}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $mon }}
+      ports:
+        - {protocol: TCP, port: {{ $otlp }}}
+---
+# orders: called by gateway, scraped by Prometheus; calls payments and postgres.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orders
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchLabels:
+      app: orders
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: gateway
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $mon }}
+      ports:
+        - {protocol: TCP, port: {{ $orders }}}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: payments
+      ports:
+        - {protocol: TCP, port: {{ $payments }}}
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $mon }}
+      ports:
+        - {protocol: TCP, port: {{ $otlp }}}
+---
+# payments: called only by orders, scraped by Prometheus; calls postgres.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payments
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchLabels:
+      app: payments
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: orders
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $mon }}
+      ports:
+        - {protocol: TCP, port: {{ $payments }}}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $mon }}
+      ports:
+        - {protocol: TCP, port: {{ $otlp }}}
+---
+# postgres: only orders and payments connect; it opens no connection.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [orders, payments]}
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+# The traffic generator and the k6 Jobs only talk to gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: load-clients
+  labels:
+    app.kubernetes.io/part-of: opspilot
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [trafficgen, k6-load, k6-baseline]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: gateway
+      ports:
+        - {protocol: TCP, port: {{ $gw }}}
+{{- end }}

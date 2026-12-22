@@ -375,11 +375,11 @@ def test_incidents_md_notes_that_inc17_oomkill_is_unconfirmed():
 @pytest.mark.parametrize("template", ["apps.yaml", "postgres.yaml", "trafficgen.yaml"])
 def test_pods_get_no_service_account_token_and_the_default_seccomp_profile(template):
     text = (CHART / "templates" / template).read_text(encoding="utf-8")
-    pod_specs = re.findall(r"\n  template:\n    metadata:\n(?:      .*\n)+    spec:\n((?:      .*\n){4})", text)
+    pod_specs = re.findall(r"\n  template:\n    metadata:\n(?:      .*\n)+    spec:\n((?:      .*\n){2}(?:        .*\n)+)", text)
     assert pod_specs, template
-    for head in pod_specs:
-        assert head == ("      automountServiceAccountToken: false\n      securityContext:\n"
-                        "        seccompProfile:\n          type: RuntimeDefault\n"), head
+    for head in pod_specs:  # automount off, then the pod securityContext, which sets the RuntimeDefault profile
+        assert head.startswith("      automountServiceAccountToken: false\n      securityContext:\n"), head
+        assert "        seccompProfile:\n          type: RuntimeDefault\n" in head, head
 
 
 # ------------------------------------------------------------------ only OpsPilot's alerts reach the agent (P1)
