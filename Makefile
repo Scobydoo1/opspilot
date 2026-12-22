@@ -59,6 +59,8 @@ load: images ## load the images into kind
 
 secrets: ## create namespace and Secret db-credentials with random passwords (only if missing)
 	@$(KUBECTL) get namespace $(NS) >/dev/null 2>&1 || $(KUBECTL) create namespace $(NS)
+	@# the chart's agent Role lives in $(OBS_NS), so it must exist before the first make up
+	@$(KUBECTL) get namespace $(OBS_NS) >/dev/null 2>&1 || $(KUBECTL) create namespace $(OBS_NS)
 	@if $(KUBECTL) -n $(NS) get secret db-credentials >/dev/null 2>&1; then \
 	  echo "secret db-credentials already exists"; \
 	else \
@@ -85,6 +87,13 @@ down: ## helm uninstall the app (asks first; keeps the namespace and secret)
 	$(HELM) uninstall opspilot -n $(NS)
 
 WEBHOOK_SECRET := opspilot-webhook-token
+
+agent-context: ## kubeconfig context "opspilot-agent" for the agent (least-privilege ServiceAccount, 12h token, never printed)
+	@token="$$($(KUBECTL) -n $(NS) create token opspilot-agent --duration=12h)" || exit 1; \
+	cluster="$$(kubectl config view -o jsonpath='{.contexts[?(@.name=="$(CONTEXT)")].context.cluster}')"; \
+	kubectl config set-credentials opspilot-agent --token="$$token" >/dev/null; \
+	kubectl config set-context opspilot-agent --cluster="$$cluster" --user=opspilot-agent --namespace=$(NS) >/dev/null; \
+	echo "context opspilot-agent ready (token valid 12h). Set OPSPILOT_AGENT_CONTEXT=opspilot-agent in .env; rerun when it expires."
 
 webhook-secret: ## create or update Secret opspilot-webhook-token (observability) from OPSPILOT_WEBHOOK_TOKEN (env or .env)
 	@$(KUBECTL) get namespace $(OBS_NS) >/dev/null 2>&1 || $(KUBECTL) create namespace $(OBS_NS)

@@ -1,0 +1,82 @@
+{{- if .Values.agentRbac.enabled }}
+# Kubernetes credentials for the agent's MCP server (make agent-context builds a
+# kubeconfig context from a short-lived token of this ServiceAccount; set
+# OPSPILOT_AGENT_CONTEXT to it). The approval token decides whether an action
+# runs; this decides what the agent's kubectl can touch at all: read pods,
+# events, ReplicaSets and rollout history here, list pods in observability, and
+# patch or scale the OpsPilot workloads (restart, rollback, scale). No Secrets,
+# ConfigMaps, delete, create, exec or port-forward, nothing elsewhere.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opspilot-agent
+  labels:
+    app.kubernetes.io/part-of: opspilot
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opspilot-agent
+  labels:
+    app.kubernetes.io/part-of: opspilot
+rules:
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+  - apiGroups: ["events.k8s.io"]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [replicasets, controllerrevisions]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, deployments/scale, statefulsets/scale]
+    verbs: [get, patch, update]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opspilot-agent
+  labels:
+    app.kubernetes.io/part-of: opspilot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opspilot-agent
+subjects:
+  - kind: ServiceAccount
+    name: opspilot-agent
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opspilot-agent
+  namespace: {{ .Values.agentRbac.observabilityNamespace }}
+  labels:
+    app.kubernetes.io/part-of: opspilot
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opspilot-agent
+  namespace: {{ .Values.agentRbac.observabilityNamespace }}
+  labels:
+    app.kubernetes.io/part-of: opspilot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opspilot-agent
+subjects:
+  - kind: ServiceAccount
+    name: opspilot-agent
+    namespace: {{ .Release.Namespace }}
+{{- end }}

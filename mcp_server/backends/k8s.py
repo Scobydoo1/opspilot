@@ -69,7 +69,10 @@ class K8sBackend(Backend):
     @classmethod
     def from_env(cls) -> "K8sBackend":
         env = os.environ
-        return cls(namespace=env.get("OPSPILOT_NAMESPACE", "opspilot"), context=env.get("KUBE_CONTEXT") or None,
+        # OPSPILOT_AGENT_CONTEXT: the least-privilege context of the opspilot-agent ServiceAccount
+        # (make agent-context); chaos and the eval harness keep using KUBE_CONTEXT.
+        context = env.get("OPSPILOT_AGENT_CONTEXT") or env.get("KUBE_CONTEXT") or None
+        return cls(namespace=env.get("OPSPILOT_NAMESPACE", "opspilot"), context=context,
                    prometheus_url=env.get("PROMETHEUS_URL", "http://localhost:9090"),
                    loki_url=env.get("LOKI_URL", "http://localhost:3100"),
                    tempo_url=env.get("TEMPO_URL", "http://localhost:3200"),

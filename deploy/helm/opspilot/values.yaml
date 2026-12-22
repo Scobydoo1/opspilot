@@ -93,6 +93,13 @@ networkPolicy:
   monitoringNamespace: observability
   otlpPort: 4318
 
+# ServiceAccount + Roles for the agent's MCP server (templates/agent-rbac.yaml):
+# read pods, events, ReplicaSets and rollout history in this namespace, list pods
+# in observabilityNamespace, patch or scale the OpsPilot workloads. Nothing else.
+agentRbac:
+  enabled: true
+  observabilityNamespace: observability
+
 serviceMonitor:
   enabled: true
   interval: 15s

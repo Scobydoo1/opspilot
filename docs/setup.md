@@ -170,6 +170,17 @@ To let Alertmanager push alerts to the agent instead of polling, run `make agent
 
 The agent refuses to listen on any address but loopback without `OPSPILOT_WEBHOOK_TOKEN`, and with a token it answers 401 to any POST without `Authorization: Bearer <token>`. After changing the token in `.env`, run `make webhook-secret` (Alertmanager picks the new Secret up within about a minute) and restart `make agent`.
 
+#### The agent's own Kubernetes credentials
+
+By default the MCP server's kubectl uses `KUBE_CONTEXT`, usually the cluster-admin context kind creates. The chart also creates a ServiceAccount `opspilot-agent` (`agentRbac.enabled`, on by default) that may only read pods, events, ReplicaSets and rollout history in `opspilot`, list pods in `observability`, and patch or scale the OpsPilot workloads (what `restart`, `rollback` and `scale` need). It cannot read Secrets or ConfigMaps, delete, create, exec or port-forward, or touch any other namespace. To run the agent with it:
+
+```bash
+make agent-context                       # kubeconfig context opspilot-agent, 12 h token, never printed
+echo OPSPILOT_AGENT_CONTEXT=opspilot-agent >> .env
+```
+
+The MCP server then uses `opspilot-agent`; chaos and the eval harness keep using `KUBE_CONTEXT`, since injecting and restoring faults needs more than the agent may do. Run `make agent-context` again when the token expires (kubectl then answers `Unauthorized`). Checked on kind: `kubectl auth can-i --as=system:serviceaccount:opspilot:opspilot-agent` says yes to the verbs above and no to secrets, delete, exec, port-forward, other namespaces and nodes, and all 8 read tools plus `restart` and `scale` work through the context.
+
 ### 4.5 Tear down
 
 These delete things, so each asks first:
@@ -202,6 +213,7 @@ for s in gateway orders payments; do
   kind load docker-image --name opspilot opspilot-$s:dev opspilot-$s:1.1.0
 done
 kubectl create namespace opspilot
+kubectl create namespace observability   # the chart puts the agent's Role there
 kubectl -n opspilot create secret generic db-credentials \
   --from-literal=postgres-password="$(openssl rand -hex 16)" \
   --from-literal=orders-password="$(openssl rand -hex 16)" \
@@ -213,7 +225,6 @@ helm upgrade --install opspilot deploy/helm/opspilot -n opspilot -f deploy/helm/
 Observability (`make observability`). Windows kubectl cannot read `/dev/stdin`, so the webhook Secret is built by Python and piped to `kubectl apply -f -`; the token is never printed:
 
 ```bash
-kubectl create namespace observability
 .venv/Scripts/python -c "import base64, json, os; from agent.dotenv import load_dotenv; load_dotenv('.env'); t = os.environ['OPSPILOT_WEBHOOK_TOKEN'].encode(); print(json.dumps({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'opspilot-webhook-token', 'namespace': 'observability'}, 'data': {'token': base64.b64encode(t).decode()}}))" | kubectl apply -f -
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo add grafana https://grafana.github.io/helm-charts && helm repo update
@@ -241,6 +252,15 @@ Then the eval (`make eval`; one run per incident with Haiku took 3 h 10 min and 
 
 ```bash
 .venv/Scripts/python -m evals.run_eval --backend k8s --runs 1 --model claude-haiku-5-5
+```
+
+The agent's least-privilege context (see 4.4) in Git Bash:
+
+```bash
+token="$(kubectl --context kind-opspilot -n opspilot create token opspilot-agent --duration=12h)"
+cluster="$(kubectl config view -o jsonpath='{.contexts[?(@.name=="kind-opspilot")].context.cluster}')"
+kubectl config set-credentials opspilot-agent --token="$token" >/dev/null; unset token
+kubectl config set-context opspilot-agent --cluster="$cluster" --user=opspilot-agent --namespace=opspilot
 ```
 
 `make agent` is not needed for the eval, which polls Alertmanager. To let Alertmanager push to the agent under Docker Desktop, see the `host.docker.internal` note in 4.4.
