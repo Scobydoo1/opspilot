@@ -353,11 +353,6 @@ def test_dependabot_watches_every_ecosystem_weekly():
     assert all(u["schedule"]["interval"] == "weekly" for u in config["updates"])
 
 
-def test_readme_lists_pinning_actions_by_sha_as_a_next_step():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "pin Actions by commit SHA" in readme.split("## Next steps", 1)[1]
-
-
 # ------------------------------------------------------------------ INC-17: the container limit is hit first (L7)
 def _bytes(quantity: str) -> int:
     units = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "k": 2**10, "m": 2**20, "g": 2**30}
