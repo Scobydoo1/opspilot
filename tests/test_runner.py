@@ -81,6 +81,15 @@ def test_cli_scripted_demo(sim_store, approval_key, tmp_path, monkeypatch, capsy
     assert observe.is_healthy(sim_store.load())
 
 
+def test_usage_text_counts_cached_input():
+    from agent.runner import usage_text
+    totals = {"input_tokens": 8, "cache_read_input_tokens": 3000, "cache_creation_input_tokens": 500,
+              "output_tokens": 1557}
+    assert usage_text(totals) == "3508 input tokens (3000 read from cache), 1557 output tokens"
+    assert usage_text({"input_tokens": 1200, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0,
+                       "output_tokens": 150}) == "1200 input tokens, 150 output tokens"
+
+
 def test_format_diagnosis_strips_control_characters():
     esc = "\x1b[2K\r"
     d = {"summary": f"sum{esc}", "confidence": 0.5, "stopped": "submitted",

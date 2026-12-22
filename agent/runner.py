@@ -48,6 +48,15 @@ def label_for(alert: dict) -> str:
     return "-".join(names) or "alert"
 
 
+def usage_text(totals: dict) -> str:
+    """Token use for the summary line. The API's input_tokens counts only uncached input, so cache reads
+    and writes are added back; otherwise a cached run reads like '8 input tokens'."""
+    cached = totals.get("cache_read_input_tokens", 0) or 0
+    total_in = (totals.get("input_tokens", 0) or 0) + cached + (totals.get("cache_creation_input_tokens", 0) or 0)
+    from_cache = f" ({cached} read from cache)" if cached else ""
+    return f"{total_in} input tokens{from_cache}, {totals.get('output_tokens', 0)} output tokens"
+
+
 def handle_alert(alert: dict, mode: str = "interactive", backend_name: str | None = None, model: str | None = None,
                  llm=None, tools: MCPTools | None = None, input_fn=None, print_fn=print, log_dir: str = "logs",
                  label: str | None = None, budget: CallBudget | None = None) -> dict:
@@ -87,7 +96,7 @@ def handle_alert(alert: dict, mode: str = "interactive", backend_name: str | Non
     totals = log.totals()
     cost = f"${totals['cost_usd']:.4f}" if totals["cost_usd"] is not None else "n/a"
     print_fn(f"[opspilot] {totals['tool_calls']} tool calls, {totals['llm_calls']} LLM calls, "
-             f"{totals['input_tokens']}+{totals['output_tokens']} tokens, cost {cost}, {totals['seconds']:.1f}s; "
+             f"{usage_text(totals)}, cost {cost}, {totals['seconds']:.1f}s; "
              f"log: {path}")
     return {"diagnosis": diagnosis, "approvals": gate.decisions, "actions": actions, "log_path": str(path),
             "totals": totals}
