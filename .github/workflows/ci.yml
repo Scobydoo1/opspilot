@@ -76,7 +76,7 @@ jobs:
       - name: Known vulnerabilities in Python dependencies (pip-audit)
         run: |
           pip install pip-audit==2.10.1 -r requirements-dev.txt
-          pip-audit --skip-editable
+          pip-audit --skip-editable --timeout 60  # the default 15 s failed on a slow pypi.org
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with:
           distribution: temurin
