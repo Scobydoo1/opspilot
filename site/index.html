@@ -102,6 +102,9 @@ pre { margin: 6px 0 0; padding: 10px 12px; background: #111A23; border-radius: 3
 .recovery p.sub { margin: 0 0 18px; color: var(--muted); }
 svg { display: block; width: 100%; height: auto; }
 .cap { font: 12.5px/1.5 var(--mono); color: var(--muted); margin-top: 10px; }
+.legend { margin: 12px 0 0; padding-left: 22px; font: 13px/1.6 var(--body); }
+@media (min-width: 700px) { .legend { display: flex; flex-wrap: wrap; gap: 4px 30px; } .legend li { padding-left: 2px; } }
+.legend span { font: 12.5px var(--mono); color: var(--muted); }
 
 /* sections */
 .section { padding: 64px 0 8px; }
@@ -128,6 +131,10 @@ footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rul
   .decide { margin-left: 0; }
   .log { font-size: 12.5px; padding: 14px 12px; }
   th, td { padding: 9px 10px; font-size: 14px; }
+}
+@media (max-width: 520px) {
+  .top nav a:not(:last-child) { display: none; }
+  .pager h2 { font-size: 34px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -336,7 +343,8 @@ footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rul
 
   // recovery chart from the Prometheus series
   function drawChart() {
-    const pts = D.recovery.points, W = 960, H = 300, L = 46, R = 44, T = 54, B = 34;
+    const W = Math.round(Math.min(960, Math.max(320, $("chart").clientWidth))), narrow = W < 600;
+    const pts = D.recovery.points, H = narrow ? 280 : 300, L = 46, R = narrow ? 18 : 30, T = 62, B = 34;
     const x0 = pts[0][0], x1 = pts[pts.length - 1][0];
     const X = (t) => L + (t - x0) / (x1 - x0) * (W - L - R), Y = (v) => T + (1 - v) * (H - T - B);
     const at = (hms) => { const d = new Date(day); const [h, m, s] = hms.split(":").map(Number); d.setUTCHours(h, m, s, 0); return d.getTime() / 1000; };
@@ -349,13 +357,21 @@ footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rul
     const path = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
     const area = `${path}L${X(x1)},${Y(0)}L${X(x0)},${Y(0)}Z`;
     const grid = [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#DDE3E9"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join("");
-    const ticks = pts.filter((p) => p[0] % 60 === 0).map((p) => `<text x="${X(p[0])}" y="${H - 10}" text-anchor="middle">${new Date(p[0] * 1000).toISOString().slice(11, 16)}</text>`).join("");
-    const mk = marks.map(([t, label, row]) => `<line x1="${X(t)}" x2="${X(t)}" y1="${T - 6 - row * 22}" y2="${Y(0)}" stroke="#15212C" stroke-dasharray="3 4" stroke-width="1"/><text x="${X(t) > W * 0.78 ? X(t) - 6 : X(t) + 6}" y="${T - 10 - row * 22}" class="mk" text-anchor="${X(t) > W * 0.78 ? "end" : "start"}">${label}</text>`).join("");
+    const ticks = pts.filter((p) => p[0] % (narrow ? 120 : 60) === 0).map((p) => `<text x="${X(p[0])}" y="${H - 10}" text-anchor="middle">${new Date(p[0] * 1000).toISOString().slice(11, 16)}</text>`).join("");
+    const hms = (t) => new Date(t * 1000).toISOString().slice(11, 19);
+    const level = [];  // markers closer than 24 px stack upwards
+    marks.forEach(([t], i) => { level[i] = i && X(t) - X(marks[i - 1][0]) < 24 ? level[i - 1] + 1 : 0; });
+    const mk = marks.map(([t], i) =>
+      `<line x1="${X(t)}" x2="${X(t)}" y1="${T - 4}" y2="${Y(0)}" stroke="#15212C" stroke-dasharray="3 4" stroke-width="1"/>` +
+      `<circle cx="${X(t)}" cy="${T - 16 - level[i] * 24}" r="10" fill="#15212C"/>` +
+      `<text x="${X(t)}" y="${T - 12 - level[i] * 24}" text-anchor="middle" style="fill:#fff;font-weight:500">${i + 1}</text>`
+    ).join("");
+    const legend = `<ol class="legend">${marks.map(([t, label]) => `<li><span>${hms(t)}</span> ${label}</li>`).join("")}</ol>`;
     $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="ct cd"><title id="ct">Gateway 5xx ratio during the recorded run</title>
       <desc id="cd">The ratio is 0 before the bad deploy, rises to about 87 percent within a minute, stays there until the rollback is approved, and falls back to 0 about a minute later.</desc>
       <style>text{font:12px 'IBM Plex Mono',monospace;fill:#566472}.mk{fill:#15212C;font-weight:500}</style>
       ${grid}<line x1="${L}" x2="${W - R}" y1="${Y(0.05)}" y2="${Y(0.05)}" stroke="#F5A524" stroke-width="1.5"/><text x="${L + 8}" y="${Y(0.05) - 6}" style="fill:#9A6200">alert threshold 5%</text>
-      <path d="${area}" fill="rgba(229,72,77,.12)"/><path id="ln" d="${path}" fill="none" stroke="#E5484D" stroke-width="2.4" stroke-linejoin="round"/>${mk}${ticks}</svg>`;
+      <path d="${area}" fill="rgba(229,72,77,.12)"/><path id="ln" d="${path}" fill="none" stroke="#E5484D" stroke-width="2.4" stroke-linejoin="round"/>${mk}${ticks}</svg>${legend}`;
     const ln = $("ln");
     if (!reduce) { const len = ln.getTotalLength(); ln.style.strokeDasharray = len; ln.style.strokeDashoffset = len; ln.getBoundingClientRect(); ln.style.transition = "stroke-dashoffset 1.6s ease-out"; ln.style.strokeDashoffset = 0; }
     $("chart-cap").innerHTML = `Source: Prometheus, <code>rate(http_requests_total[1m])</code> for the gateway, 10 s steps, ${D.recovery.start_utc.slice(0, 10)} (times in UTC).`;
