@@ -120,7 +120,9 @@ class SimBackend(Backend):
                 "image": f"{w.image_repo}:{r['template']['image_tag']}",
                 "ready": f"{sum(p.ready for p in mine)}/{len(mine)}", "template": _view(w, r["template"]),
             })
-        note = "rollout in progress: new pods are not becoming ready" if w.template() != w.active else ""
+        note = f"desired replicas {w.replicas}"
+        if w.template() != w.active:
+            note += "; rollout in progress: new pods are not becoming ready"
         return text.history_table(f"{w.kind.lower()}/{deployment}", revisions, note)
 
     # -- telemetry ------------------------------------------------------------

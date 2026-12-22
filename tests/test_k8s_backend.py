@@ -29,6 +29,19 @@ RS = {"items": [
 ]}
 
 
+def _pg_revision(name, number, max_connections):
+    env = [{"name": "POSTGRES_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "db-credentials", "key": "p"}}},
+           {"name": "POSTGRES_MAX_CONNECTIONS", "value": max_connections}]
+    return {"metadata": {"name": name, "creationTimestamp": "2026-12-21T10:00:00Z"}, "revision": number,
+            "data": {"spec": {"template": {"spec": {"containers": [{"name": "postgres", "image": "postgres:16", "env": env}]}}}}}
+
+
+PG_REVISIONS = {"items": [_pg_revision("postgres-bbb", 2, "7"), _pg_revision("postgres-aaa", 1, "100")]}
+WORKLOADS = {"deployment/orders": {"spec": {"replicas": 3}, "status": {}},
+             "statefulset/postgres": {"spec": {"replicas": 1}, "status": {"updateRevision": "postgres-bbb", "replicas": 1,
+                                                                          "readyReplicas": 1}}}
+
+
 class Runner:
     def __init__(self):
         self.calls = []
@@ -40,6 +53,10 @@ class Runner:
             out = json.dumps(PODS)
         elif "rs" in argv:
             out = json.dumps(RS)
+        elif "controllerrevisions" in argv:
+            out = json.dumps(PG_REVISIONS)
+        elif argv[-1] == "json" and argv[-3] in WORKLOADS:
+            out = json.dumps(WORKLOADS[argv[-3]])
         elif "describe" in argv:
             out = "Name: orders-abc-1\nEnvironment:\n  DB_PASSWORD: <set to the key 'orders-password' in secret 'db-credentials'>"
         return subprocess.CompletedProcess(argv, 0, out, "")
@@ -89,6 +106,19 @@ def test_get_pods_formats_status(backend):
 
 def test_describe_pod(backend):
     assert "db-credentials" in backend.describe_pod("orders-abc-1")
+
+
+def test_rollout_history_of_postgres_shows_what_changed(backend):
+    """`kubectl rollout history` prints bare revision numbers for a StatefulSet, so the agent could not
+    see that max_connections had been lowered (INC-10 on the kind cluster)."""
+    head, _, old, new = backend.rollout_history("postgres").splitlines()
+    assert "current revision 2" in head and "desired replicas 1" in head
+    assert old.split()[0] == "1" and "0/0" in old
+    assert "env POSTGRES_MAX_CONNECTIONS 100 -> 7" in new and "1/1" in new and "postgres:16" in new
+
+
+def test_rollout_history_states_the_desired_replicas(backend):
+    assert "(desired replicas 3)" in backend.rollout_history("orders").splitlines()[0]
 
 
 def test_rollout_history_diffs_env(backend):

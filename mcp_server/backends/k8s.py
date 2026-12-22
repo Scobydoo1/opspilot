@@ -131,33 +131,47 @@ class K8sBackend(Backend):
     def rollout_history(self, deployment: str) -> str:
         if deployment not in WORKLOAD_KIND:
             return f"{deployment!r} is not an OpsPilot workload ({', '.join(WORKLOAD_KIND)})"
-        if WORKLOAD_KIND[deployment] == "statefulset":
-            return self._kubectl("rollout", "history", f"statefulset/{deployment}")
-        raw = self._kubectl("get", "rs", "-l", f"app={deployment}", "-o", "json")
+        kind = WORKLOAD_KIND[deployment]
+        # a StatefulSet keeps its old templates in ControllerRevisions, a Deployment in ReplicaSets
+        raw = self._kubectl("get", "controllerrevisions" if kind == "statefulset" else "rs",
+                            "-l", f"app={deployment}", "-o", "json")
         if raw.startswith("error:"):
             return raw
+        workload_raw = self._kubectl("get", f"{kind}/{deployment}", "-o", "json")
+        workload = {} if workload_raw.startswith("error:") else json.loads(workload_raw)
         now = time.time()
         revisions = []
-        for rs in json.loads(raw).get("items", []):
-            meta = rs["metadata"]
-            pod_spec = rs["spec"]["template"]["spec"]
-            c = next((x for x in pod_spec["containers"] if x["name"] == deployment), pod_spec["containers"][0])
-            env = {e["name"]: e.get("value", "<from secret>") for e in c.get("env", [])}
-            probe = c.get("readinessProbe", {}).get("httpGet", {}).get("path")
+        for item in json.loads(raw).get("items", []):
+            meta = item["metadata"]
+            if kind == "statefulset":
+                template, number = item["data"]["spec"]["template"], item["revision"]
+                st = workload.get("status", {}) if meta["name"] == workload.get("status", {}).get("updateRevision") else {}
+            else:
+                template, st = item["spec"]["template"], item.get("status", {})
+                number = meta.get("annotations", {}).get("deployment.kubernetes.io/revision", 0)
             revisions.append({
-                "revision": int(meta.get("annotations", {}).get("deployment.kubernetes.io/revision", 0)),
+                "revision": int(number),
                 "age": text.age(now - text.parse_ts(meta["creationTimestamp"])) + " ago",
-                "image": c.get("image", "?"),
-                "ready": f"{rs.get('status', {}).get('readyReplicas', 0)}/{rs.get('status', {}).get('replicas', 0)}",
-                "template": {"image": c.get("image"), "env": env,
-                             "cpu_limit": c.get("resources", {}).get("limits", {}).get("cpu"),
-                             "memory_limit": c.get("resources", {}).get("limits", {}).get("memory"),
-                             "readiness_path": probe,
-                             "restarted_at": rs["spec"]["template"].get("metadata", {}).get("annotations", {})
-                             .get("kubectl.kubernetes.io/restartedAt")},
+                **self._template_view(deployment, template),
+                "ready": f"{st.get('readyReplicas', 0)}/{st.get('replicas', 0)}",
             })
         revisions.sort(key=lambda r: r["revision"])
-        return text.history_table(f"deployment/{deployment}", revisions)
+        desired = workload.get("spec", {}).get("replicas")
+        return text.history_table(f"{kind}/{deployment}", revisions,
+                                  "" if desired is None else f"desired replicas {desired}")
+
+    @staticmethod
+    def _template_view(name: str, template: dict) -> dict:
+        """The image and the parts of a pod template that rollout_history compares."""
+        containers = template["spec"]["containers"]
+        c = next((x for x in containers if x["name"] == name), containers[0])
+        limits = c.get("resources", {}).get("limits", {})
+        image = re.sub(r"(@sha256:[0-9a-f]{12})[0-9a-f]+", r"\1", c.get("image", "?"))  # as docker shortens it
+        return {"image": image, "template": {
+            "image": image, "env": {e["name"]: e.get("value", "<from secret>") for e in c.get("env", [])},
+            "cpu_limit": limits.get("cpu"), "memory_limit": limits.get("memory"),
+            "readiness_path": c.get("readinessProbe", {}).get("httpGet", {}).get("path"),
+            "restarted_at": template.get("metadata", {}).get("annotations", {}).get("kubectl.kubernetes.io/restartedAt")}}
 
     # -- telemetry -------------------------------------------------------------
     def _http_error(self, service: str, base_url: str, exc: httpx.HTTPError) -> str:

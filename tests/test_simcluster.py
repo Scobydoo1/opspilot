@@ -123,6 +123,18 @@ def test_deleting_the_secret_does_not_stop_running_pods(target):
     assert not alert_names(state) & {"DBConnectionErrors", "HighErrorRate"}
 
 
+def test_rollout_history_says_when_a_workload_is_scaled_to_zero(tmp_path):
+    from mcp_server.backends.sim import SimBackend
+    from simcluster.state import SimStore
+
+    store = SimStore(tmp_path / "state.json")
+    store.reset()
+    state = run(store.load(), {"op": "scale", "target": "postgres", "replicas": 0})
+    store.save(state)
+    assert "(desired replicas 0)" in SimBackend(store).rollout_history("postgres").splitlines()[0]
+    assert "(desired replicas 1)" in SimBackend(store).rollout_history("orders").splitlines()[0]
+
+
 def test_postgres_created_after_the_secret_is_gone_cannot_start():
     state = run(baseline(), {"op": "delete_secret", "name": "db-credentials"},
                 {"op": "scale", "target": "postgres", "replicas": 1})
