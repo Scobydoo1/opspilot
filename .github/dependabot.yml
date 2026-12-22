@@ -26,11 +26,22 @@ updates:
     directory: "/services/gateway"
     schedule:
       interval: weekly
+    ignore:   # CI, the tests and the docs run Python 3.12; a new minor is one change across all of them
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker
     directory: "/services/orders"
     schedule:
       interval: weekly
+    ignore:   # CI, the tests and the docs run Python 3.12; a new minor is one change across all of them
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker
     directory: "/services/payments"
     schedule:
       interval: weekly
+    ignore:   # Java 21 in pom.xml, CI, the build image and the runtime image move together
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+      - dependency-name: maven
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
