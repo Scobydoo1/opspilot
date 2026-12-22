@@ -166,6 +166,7 @@ class PassingLLM(FailingLLM):
     ["check"],
 ])
 def test_cli_stops_before_waiting_when_credentials_fail(sim_store, approval_key, monkeypatch, capsys, argv):
+    monkeypatch.setenv("OPSPILOT_WEBHOOK_TOKEN", "test-webhook-token")  # serve refuses to start without one
     monkeypatch.setattr("agent.llm.AnthropicLLM", FailingLLM)
     monkeypatch.setattr("agent.alertsource.wait_for_alerts", lambda *a, **k: pytest.fail("must not wait"))
     monkeypatch.setattr("agent.webhook.serve", lambda *a, **k: pytest.fail("must not serve"))
@@ -244,6 +245,7 @@ def test_serve_builds_a_fresh_llm_per_alert(sim_store, approval_key, tmp_path, m
         handle({"alerts": []})
         handle({"alerts": []})
 
+    monkeypatch.setenv("OPSPILOT_WEBHOOK_TOKEN", "test-webhook-token")  # serve refuses to start without one
     monkeypatch.setattr("agent.runner.handle_alert", fake_handle_alert)
     monkeypatch.setattr("agent.webhook.serve", fake_serve)
     assert agent_main(["serve", "--backend", "sim", "--scripted", str(SCRIPT), "--transport", "inprocess",
