@@ -1,6 +1,6 @@
 """Summaries and the README results table, always from a results.csv.
 
-    python -m evals.report evals/results/<dir>/results.csv [--readme README.md] [--k6-summary file.json]
+    python -m evals.report evals/results/<dir>/results.csv [more results.csv ...] [--readme README.md] [--k6-summary file.json]
                                                            [--allow-partial]
 
 --readme refuses results that are not from a model (scripted or human runs)
@@ -223,21 +223,26 @@ def check_model_result(csv_path: str | Path, allow_partial: bool = False) -> Non
                                    "its status in the table")
 
 
-def update_readme(csv_path: str | Path, readme: str | Path, k6_summary: str | Path | None = None,
+def update_readme(csv_path: str | Path | list, readme: str | Path, k6_summary: str | Path | None = None,
                   allow_partial: bool = False) -> None:
-    check_model_result(csv_path, allow_partial=allow_partial)
+    """Replace the EVAL block with one table per results.csv, in the order given (for example the k8s
+    result, then the sim one). Every csv is checked first; if any is refused, the README is not touched."""
+    csv_paths = list(csv_path) if isinstance(csv_path, (list, tuple)) else [csv_path]
+    for p in csv_paths:
+        check_model_result(p, allow_partial=allow_partial)
     readme = Path(readme)
     text = readme.read_text(encoding="utf-8")
     if START not in text or END not in text:
         raise ValueError(f"{readme} has no {START} ... {END} markers")
-    block = render_table(csv_path) + (("\n\n" + render_k6(k6_summary)) if k6_summary else "")
+    block = "\n\n---\n\n".join(render_table(p) for p in csv_paths)
+    block += ("\n\n" + render_k6(k6_summary)) if k6_summary else ""
     new = re.sub(re.escape(START) + r".*?" + re.escape(END), lambda m: f"{START}\n{block}\n{END}", text, flags=re.S)
     readme.write_text(new, encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evals.report")
-    parser.add_argument("csv")
+    parser.add_argument("csv", nargs="+", help="one or more results.csv; the README gets one table each, in order")
     parser.add_argument("--readme", help="update this README between the EVAL markers")
     parser.add_argument("--k6-summary")
     parser.add_argument("--allow-partial", action="store_true",
@@ -251,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(f"updated {args.readme}")
     else:
-        print(render_table(args.csv))
+        print("\n\n---\n\n".join(render_table(p) for p in args.csv))
         if args.k6_summary:
             print("\n" + render_k6(args.k6_summary))
     return 0

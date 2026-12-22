@@ -19,8 +19,12 @@ TOKEN_SRC = "[source: tests/test_actions.py, tests/test_tokens.py, tests/test_ag
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    usage = "usage: python -m evals.cv_line evals/results/<dir>/results.csv"
+    if argv in (["-h"], ["--help"]):
+        print(usage + "\n\n" + (__doc__ or "").strip())
+        return 0
     if len(argv) != 1:
-        print("usage: python -m evals.cv_line evals/results/<dir>/results.csv", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     csv_path = argv[0]
     try:

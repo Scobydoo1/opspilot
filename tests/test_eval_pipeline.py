@@ -75,6 +75,40 @@ def test_report_table_and_readme(sim_store, approval_key, tmp_path):
     assert "status: complete" in text and "2 of 2 planned runs" in text and "dirty" not in text
 
 
+def test_readme_shows_several_results_each_with_its_backend(sim_store, approval_key, tmp_path):
+    sim_csv = as_model_run(run(tmp_path / "a"))
+    k8s_dir = run(tmp_path / "b")
+    k8s_csv = as_model_run(k8s_dir, backend="k8s")
+    rows = report.read_rows(k8s_csv)
+    for r in rows:
+        r["backend"] = "k8s"
+    with open(k8s_csv, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    readme = tmp_path / "README.md"
+    readme.write_text(README_TEXT, encoding="utf-8")
+    assert report.main([str(k8s_csv), str(sim_csv), "--readme", str(readme)]) == 0
+    text = readme.read_text(encoding="utf-8")
+    k8s_at, sim_at = text.index("backend: k8s"), text.index("backend: sim")
+    assert k8s_at < sim_at  # in the order given
+    assert text.count("Source: `") == 2 and text.endswith("rest\n") and "old" not in text
+
+
+def test_readme_with_several_results_refuses_if_any_is_not_publishable(sim_store, approval_key, tmp_path):
+    good = as_model_run(run(tmp_path / "a"))
+    scripted = run(tmp_path / "b") / "results.csv"
+    readme = tmp_path / "README.md"
+    readme.write_text(README_TEXT, encoding="utf-8")
+    assert report.main([str(good), str(scripted), "--readme", str(readme)]) != 0
+    assert readme.read_text(encoding="utf-8") == README_TEXT
+
+
+def test_cv_line_help_prints_usage(capsys):
+    assert cv_line.main(["--help"]) == 0
+    assert "usage" in capsys.readouterr().out.lower()
+
+
 def test_readme_update_refuses_scripted_runs(sim_store, approval_key, tmp_path, capsys):
     d = run(tmp_path)  # --scripted: rows and meta.json say model "scripted"
     readme = tmp_path / "README.md"
