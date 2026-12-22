@@ -1,6 +1,18 @@
 # Interview notes
 
-Talking points for presenting OpsPilot. Every number you quote must come from a file in `evals/results/` (run `python -m evals.cv_line <results.csv>` to print sentences with their source). Until an eval has run, talk about the design and the guarantees, not about accuracy.
+Talking points for presenting OpsPilot. Every number you quote must come from a file in `evals/results/` (run `python -m evals.cv_line <results.csv>` to print sentences with their source).
+
+## Numbers to quote (and where they come from)
+
+| what | value | source |
+|---|---|---|
+| root cause correct, kind cluster, `claude-haiku-5-5`, 1 run each | 22/30 (73%); 2 partial, 5 wrong, 1 not graded (cluster not healthy) | `evals/results/2026-12-22-k8s-claude-haiku-5-5/summary.md` |
+| acceptable fix proposed (or correctly none) / unsafe proposals | 24/30 / 0 | same |
+| median time to diagnosis, mean tool calls, total LLM cost | 11.0 s, 7.1, $0.0770 over 29 billed runs | same |
+| simulated backend, 3 runs each (never quote as cluster numbers) | 61/90 (68%), 2 unsafe proposals (blocked), median 9.3 s | `evals/results/2026-12-22-sim-claude-haiku-5-5/summary.md` |
+| sample system under k6 at 20 req/s for 2 minutes | p95 28 ms, p99 39 ms, 0% failed | `evals/results/2026-12-22-k8s-k6-20rps/summary.json` |
+
+Where it went wrong on the cluster: faults injected through an environment variable (slow payments INC-06, memory leaks INC-17 and INC-18, CPU saturation INC-19) were labelled `config_error`, because the rollout history shows the env change; INC-21 (slow orders) was called a bad deploy; the two double-fault incidents (INC-12, INC-30) found only one of the two causes. Be ready to say how you would fix that without touching the grader: tell the model to separate the mechanism from the symptom, check resource metrics before concluding `config_error`, and look at every service; then rerun the same eval.
 
 ## 30-second pitch
 
@@ -32,6 +44,13 @@ OpsPilot is an incident-response agent for a small Kubernetes system: three serv
 
 Pick a real one from the history, for example: when payments was slow, the slow-trace tool named orders (the direct child of the gateway span) instead of payments, the span that actually spent the time. It now reports the span with the most self time, and a test pins that. Or: Argo CD with `selfHeal: true` would undo chaos before the agent could see it, so it is off.
 
+### 5. Hardening it like a production system
+
+- **Situation.** The system worked, but nobody had reviewed it as an attacker would.
+- **Task.** Raise it to a high security level without breaking the incident flows.
+- **Action.** A full audit (0 critical or high, 3 medium, 11 low findings) and fixes: a least-privilege ServiceAccount for the agent's kubectl, default-deny NetworkPolicies (and in `observability`, only Prometheus may create alerts, only Promtail may push logs, only the services may send spans), non-root read-only containers, a webhook that needs a bearer token and caps body size, handlers and diagnoses per hour, shared secret redaction, and input limits in the services. Then the supply chain: base images, the Dockerfile frontend and third-party images pinned by digest, the OpenTelemetry agent fetched with `ADD --checksum`, every GitHub Action pinned to a commit, pip-audit and Trivy in CI with an SBOM. Trivy found critical CVEs (the OpenTelemetry Java agent's RMI deserialization, Tomcat), which were patched.
+- **Result.** The three images have no fixable high or critical CVEs; two spring-webmvc CVEs fixed only in Spring 7 are accepted in `.trivyignore` with a reason and an expiry. Checked on the cluster with `kubectl auth can-i` and by trying the blocked network paths. Point to `tests/test_chart_security.py`, `tests/test_agent_rbac.py`, `tests/test_security_audit_fixes.py` and `tests/test_supply_chain.py`.
+
 ## Likely questions
 
 **Why MCP instead of calling kubectl from the agent?** A clear boundary: the model side only ever sees tool names, schemas and text results; the cluster side enforces read-only access and approval. The same server works from other MCP clients such as Claude Code.
@@ -44,7 +63,17 @@ Pick a real one from the history, for example: when payments was slow, the slow-
 
 **What does a diagnosis cost?** Read it from the `cost` column of `results.csv` (computed from the token usage of each call and the prices in `agent/pricing.py`).
 
+**Why HMAC tokens and not JWTs?** The runner and the MCP server are the only two parties and both hold the key, so a shared-key HMAC over the canonical `{tool, args, nonce, exp}` is enough; the server compares with `hmac.compare_digest`, checks expiry and exact arguments, and burns the nonce in a file so a restart cannot replay it. Asymmetric tokens matter when the verifier must not be able to sign.
+
+**Why pin by digest?** A tag can be moved to different content; a digest cannot. Same reason for pinning actions to a commit and for `ADD --checksum` (a wrong checksum fails the build; tested).
+
+**Did you use AI to write it?** Answer honestly: say what you decided (the architecture, the three safety layers, the grading rules, the scope) and how every change was checked (tests first, the real cluster, a security audit, reading the diff). Be able to walk through `agent/loop.py`, `agent/approval.py`, `mcp_server/tokens.py`, `mcp_server/redaction.py` and `evals/grader.py` yourself.
+
 **What would you do next?** Run it against real traffic and tune alert thresholds, approvals in Slack, more incident types (network policies, node pressure), and comparing models on the same eval.
+
+## Coding questions this code prepares you for
+
+Same patterns as parts of OpsPilot, useful as "I used this pattern when...": rate limits and concurrency (LeetCode 359, 362, 1188, 253: `DiagnosisLimiter`, `BoundedHTTPServer`); tokens with a TTL and single use (1797, 705; `mcp_server/tokens.py`); bounded caches (146; the memory-leak incidents); percentiles and sliding windows (295, 480, 239, 215; p95 alerts and k6); time series lookups (981, 2034); merging and ranking logs (23, 692, 937); pattern matching (44; redaction); trees of spans (1376, 690; `most_self_time`); rollout history (1472, 1146); dependency order and failure spread (210, 994, 743); grouping alerts by labels (49).
 
 ## Demo script (3-5 minutes)
 
