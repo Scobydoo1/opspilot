@@ -12,8 +12,8 @@ jobs:
   python:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -23,8 +23,8 @@ jobs:
   java:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
         with:
           distribution: temurin
           java-version: "21"
@@ -34,8 +34,8 @@ jobs:
   helm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4.3.1
       - name: Lint
         run: helm lint deploy/helm/opspilot -f deploy/helm/opspilot/values-dev.yaml
       - name: Template (dev values)
@@ -62,8 +62,44 @@ jobs:
           helm template tempo grafana/tempo --version "$(pin TEMPO_VERSION)" \
             -n observability -f deploy/observability/tempo.yaml > /dev/null
 
+  security:
+    runs-on: ubuntu-latest
+    env:
+      # Trivy runs from its official image, pinned by digest (no third-party action).
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Known vulnerabilities in Python dependencies (pip-audit)
+        run: |
+          pip install pip-audit==2.10.1 -r requirements-dev.txt
+          pip-audit --skip-editable
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Resolve the payments dependencies, so Trivy reads them from ~/.m2 instead of Maven Central
+        run: mvn -q -B -f services/payments/pom.xml dependency:resolve
+      - name: Fixable HIGH/CRITICAL vulnerabilities, secrets and misconfigurations (Trivy)
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -v "$HOME/.m2:/root/.m2:ro" -w /src "$TRIVY_IMAGE"
+          fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed
+          --ignorefile /src/.trivyignore --exit-code 1 .
+      - name: SBOM of the repository's dependencies (CycloneDX)
+        run: >-
+          docker run --rm -v "$PWD:/src" -v "$HOME/.m2:/root/.m2:ro" -w /src "$TRIVY_IMAGE"
+          fs --format cyclonedx --output /src/sbom.cdx.json .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+
   images:
-    needs: [python, java, helm]
+    needs: [python, java, helm, security]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -72,27 +108,44 @@ jobs:
     strategy:
       matrix:
         service: [gateway, orders, payments]
+    env:
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Compute image name (GHCR needs lowercase)
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/opspilot-${{ matrix.service }}" >> "$GITHUB_ENV"
-      - name: Build and push (stable, tag = sha)
-        uses: docker/build-push-action@v6
+      - name: Build (stable) for the scan
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
+        with:
+          context: services/${{ matrix.service }}
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+      - name: Scan the image before it is pushed (fixable HIGH/CRITICAL fail the job)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" "$TRIVY_IMAGE"
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
+          --ignorefile /src/.trivyignore --exit-code 1 "$IMAGE:$GITHUB_SHA"
+      - name: Push (stable, tag = sha) with SBOM and provenance attestations
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
         with:
           context: services/${{ matrix.service }}
           push: true
+          sbom: true
+          provenance: mode=max
           tags: ${{ env.IMAGE }}:${{ github.sha }}
       - name: Build and push (release with a bug, APP_VARIANT=buggy, tag = 1.1.0)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
         with:
           context: services/${{ matrix.service }}
           push: true
+          sbom: true
+          provenance: mode=max
           build-args: APP_VARIANT=buggy
           tags: ${{ env.IMAGE }}:1.1.0
 
@@ -107,7 +160,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Bump image tag in values-gitops.yaml
         run: |
           sed -i "s|^  tag: .*|  tag: \"${GITHUB_SHA}\"|" deploy/helm/opspilot/values-gitops.yaml

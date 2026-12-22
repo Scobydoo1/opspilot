@@ -1,15 +1,22 @@
-FROM maven:3.9-eclipse-temurin-21 AS build
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# Base images are pinned by digest (multi-arch index, resolved 2026-12-22); bump tag and digest together.
+FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
 WORKDIR /build
 COPY pom.xml .
 RUN mvn -q -B dependency:go-offline
 COPY src ./src
 RUN mvn -q -B -DskipTests package
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
 ARG APP_VARIANT=stable
 ENV APP_VARIANT=${APP_VARIANT}
-ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.20.1/opentelemetry-javaagent.jar /opt/otel/opentelemetry-javaagent.jar
-RUN groupadd --gid 10001 app && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app \
+# checksum = the asset digest GitHub publishes for the v2.26.1 release; the build fails if the download differs
+ADD --checksum=sha256:cc4af5966ab72109cacc962ba3b9f99b3e88caf064c3144a451bcfe0f4950f19 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.26.1/opentelemetry-javaagent.jar /opt/otel/opentelemetry-javaagent.jar
+# OS security updates newer than the pinned base (glibc, shadow), and no pebble: a Go
+# service manager this image never runs, which only adds CVEs.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/bin/pebble \
+    && groupadd --gid 10001 app && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app \
     && chmod 0644 /opt/otel/opentelemetry-javaagent.jar
 WORKDIR /app
 COPY --from=build /build/target/payments.jar /app/payments.jar

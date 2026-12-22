@@ -65,7 +65,7 @@ secret:
   paymentsPassword: ""
 
 postgres:
-  image: "postgres:16"
+  image: "postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea"  # digest-pinned
   maxConnections: "100"
   persistence:
     enabled: true
@@ -77,7 +77,7 @@ postgres:
 
 trafficgen:
   enabled: true
-  image: "curlimages/curl:8.11.1"
+  image: "curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69"  # digest-pinned
   sleepSeconds: "0.5"
   resources:
     requests: {cpu: 10m, memory: 16Mi}

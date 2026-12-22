@@ -1,0 +1,8 @@
+# Findings that are accepted, each with the reason. CI fails on any other fixable
+# HIGH or CRITICAL finding (.github/workflows/ci.yml, job security and images).
+
+# spring-webmvc 6.2.19 (Spring Boot 3.5): fixed only in Spring Framework 7.0.9 (Spring Boot 4).
+# Remote code execution through XsltView: payments renders no views (JSON @RestController only).
+CVE-2026-47884 exp:2027-06-30
+# Stream corruption with Server-Sent Events view fragments: payments sends no SSE.
+CVE-2026-47890 exp:2027-06-30
