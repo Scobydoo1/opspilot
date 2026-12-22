@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from . import chaos
 from . import observability as obs
+from .downstream import Downstream
 from .settings import Settings
 
 
@@ -28,7 +29,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     app = FastAPI(title="opspilot-gateway", lifespan=lifespan)
     obs.setup_tracing(app, settings.otel_endpoint, settings.otel_service_name)
-    app.state.client = httpx.AsyncClient(timeout=5.0, transport=transport)
+    app.state.client = Downstream(transport, timeout=5.0)
     obs.install_middleware(app, settings.service)
 
     def headers() -> dict:

@@ -12,6 +12,7 @@ from sqlalchemy.engine import Engine
 
 from . import chaos, db
 from . import observability as obs
+from .downstream import Downstream
 from .settings import Settings
 
 DB_DOWN = {"detail": "database unavailable"}
@@ -45,7 +46,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     app = FastAPI(title="opspilot-orders", lifespan=lifespan)
     obs.setup_tracing(app, settings.otel_endpoint, settings.otel_service_name, engine=engine)
-    app.state.client = httpx.AsyncClient(timeout=5.0, transport=transport)
+    app.state.client = Downstream(transport, timeout=5.0)
     app.state.engine = engine
     obs.install_middleware(app, settings.service)
 
