@@ -34,6 +34,16 @@ def test_tempo_listens_on_the_port_its_service_exposes():
     assert port == TEMPO_SERVICE_PORT
 
 
+def test_tempo_collects_garbage_before_it_reaches_its_memory_limit():
+    """The chart's 1024 MB Go memory ballast puts off garbage collection until about 2 GiB of heap: with
+    a 512Mi limit Tempo was OOMKilled whenever it completed a block (22 times on the kind cluster)."""
+    tempo = yaml.safe_load((OBS / "tempo.yaml").read_text(encoding="utf-8"))["tempo"]
+    limit = int(tempo["resources"]["limits"]["memory"].removesuffix("Mi"))
+    assert tempo["memBallastSizeMbs"] == 0
+    env = {e["name"]: e["value"] for e in tempo["extraEnv"]}
+    assert int(env["GOMEMLIMIT"].removesuffix("MiB")) <= 0.9 * limit
+
+
 def test_grafana_and_port_forward_reach_tempo_on_its_service_port():
     values = yaml.safe_load((OBS / "kube-prometheus-stack.yaml").read_text(encoding="utf-8"))
     tempo = next(d for d in values["grafana"]["additionalDataSources"] if d["type"] == "tempo")
