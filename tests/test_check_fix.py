@@ -48,6 +48,7 @@ class FakeEnv:
 @pytest.mark.parametrize("works", [True, False])
 def test_reports_whether_the_incident_ended_and_always_restores(works, monkeypatch):
     monkeypatch.setattr(check_fix, "readings", lambda: {"gateway_5xx": 0.5})
+    monkeypatch.setattr(check_fix, "connections", lambda env: {"orders": 2, "payments": 2})
     clock = iter(range(0, 10_000, 30))
     env = FakeEnv(works)
     out = check_fix.check(env, "INC-10", watch_s=120, poll_s=30, sleep=lambda s: None, clock=lambda: next(clock))
@@ -60,10 +61,32 @@ def test_reports_whether_the_incident_ended_and_always_restores(works, monkeypat
 def test_restores_when_the_fix_command_fails(monkeypatch):
     env = FakeEnv(True)
     monkeypatch.setattr(check_fix, "readings", dict)
+    monkeypatch.setattr(check_fix, "connections", lambda env: {})
     monkeypatch.setattr(env, "_must", lambda *a: (_ for _ in ()).throw(RuntimeError("kubectl failed")))
     with pytest.raises(RuntimeError):
         check_fix.check(env, "INC-10", watch_s=60, poll_s=30, sleep=lambda s: None)
     assert env.log[-1] == "restore"
+
+
+def test_connections_are_counted_by_user():
+    class Env:
+        class executor:
+            @staticmethod
+            def _query(*args):
+                return type("R", (), {"stdout": "orders 2\npayments 2\n\n"})
+    assert check_fix.connections(Env) == {"orders": 2, "payments": 2}
+
+
+def test_trials_are_appended(monkeypatch, tmp_path):
+    outcomes = iter([True, False, True])
+    monkeypatch.setattr("evals.run_eval.K8sEnv", lambda: None)
+    monkeypatch.setattr(check_fix, "check", lambda env, incident, watch_s: {
+        "incident": incident, "answer_key_fix": "scale orders", "fix_works": next(outcomes), "healthy_after_s": 60,
+        "after_fix": [{"ratio_5xx": {}}]})
+    check_fix.main(["INC-10", "--trials", "2", "--out-dir", str(tmp_path)])
+    check_fix.main(["INC-10", "--out-dir", str(tmp_path)])
+    saved = json.loads(next(tmp_path.glob("*/INC-10.json")).read_text(encoding="utf-8"))
+    assert saved["fix_worked"] == "2 of 3 trials" and len(saved["trials"]) == 3
 
 
 def test_an_incident_without_a_fix_is_refused():

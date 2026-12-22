@@ -1,0 +1,130 @@
+{
+ "incident": "INC-27",
+ "fix_worked": "0 of 1 trials",
+ "trials": [
+  {
+   "backend": "k8s",
+   "checked_at": "2026-12-22T22:36:39.548441+00:00",
+   "git_sha": "99f388d4ee90a88b5206dee78f3ca95330e88bab",
+   "git_dirty": false,
+   "incident": "INC-27",
+   "answer_key_fix": "scale payments (replicas <= 2)",
+   "fix": [
+    "kubectl scale deployment/payments --replicas=1"
+   ],
+   "fix_works": false,
+   "healthy_after_s": null,
+   "watched_s": 240,
+   "before_fix": {
+    "ratio_5xx": {
+     "gateway": 0.506,
+     "payments": 0.0,
+     "orders": 0.507
+    },
+    "db_errors_per_s": {
+     "payments": 0.0,
+     "orders": 16.444
+    }
+   },
+   "after_fix": [
+    {
+     "s": 30,
+     "ratio_5xx": {
+      "gateway": 0.504,
+      "payments": 0.0,
+      "orders": 0.505
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.378
+     }
+    },
+    {
+     "s": 60,
+     "ratio_5xx": {
+      "gateway": 0.505,
+      "payments": 0.0,
+      "orders": 0.506
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.422
+     }
+    },
+    {
+     "s": 91,
+     "ratio_5xx": {
+      "gateway": 0.503,
+      "payments": 0.0,
+      "orders": 0.504
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.356
+     }
+    },
+    {
+     "s": 121,
+     "ratio_5xx": {
+      "gateway": 0.501,
+      "payments": 0.0,
+      "orders": 0.501
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.267
+     }
+    },
+    {
+     "s": 151,
+     "ratio_5xx": {
+      "gateway": 0.506,
+      "payments": 0.0,
+      "orders": 0.505
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.378
+     }
+    },
+    {
+     "s": 182,
+     "ratio_5xx": {
+      "gateway": 0.506,
+      "payments": 0.0,
+      "orders": 0.504
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.356
+     }
+    },
+    {
+     "s": 213,
+     "ratio_5xx": {
+      "gateway": 0.508,
+      "payments": 0.0,
+      "orders": 0.505
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.378
+     }
+    },
+    {
+     "s": 243,
+     "ratio_5xx": {
+      "gateway": 0.508,
+      "payments": 0.0,
+      "orders": 0.507
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 16.422
+     }
+    }
+   ],
+   "restored": true
+  }
+ ]
+}

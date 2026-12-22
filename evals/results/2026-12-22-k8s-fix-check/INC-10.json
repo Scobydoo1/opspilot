@@ -1,0 +1,79 @@
+{
+ "incident": "INC-10",
+ "fix_worked": "1 of 1 trials",
+ "trials": [
+  {
+   "backend": "k8s",
+   "checked_at": "2026-12-22T22:28:48.880076+00:00",
+   "git_sha": "99f388d4ee90a88b5206dee78f3ca95330e88bab",
+   "git_dirty": false,
+   "incident": "INC-10",
+   "answer_key_fix": "scale orders (replicas <= 2)",
+   "fix": [
+    "kubectl scale deployment/orders --replicas=1"
+   ],
+   "fix_works": true,
+   "healthy_after_s": 121,
+   "watched_s": 240,
+   "before_fix": {
+    "ratio_5xx": {
+     "gateway": 0.991,
+     "orders": 0.97,
+     "payments": 0.0
+    },
+    "db_errors_per_s": {
+     "orders": 32.067,
+     "payments": 0.0
+    }
+   },
+   "after_fix": [
+    {
+     "s": 30,
+     "ratio_5xx": {
+      "gateway": 0.431,
+      "orders": 0.421,
+      "payments": 0.0
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 0.0
+     }
+    },
+    {
+     "s": 60,
+     "ratio_5xx": {
+      "gateway": 0.0,
+      "payments": 0.0
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 0.0
+     }
+    },
+    {
+     "s": 91,
+     "ratio_5xx": {
+      "gateway": 0.0,
+      "payments": 0.0
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 0.0
+     }
+    },
+    {
+     "s": 121,
+     "ratio_5xx": {
+      "gateway": 0.0,
+      "payments": 0.0
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 0.0
+     }
+    }
+   ],
+   "restored": true
+  }
+ ]
+}

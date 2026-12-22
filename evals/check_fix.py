@@ -1,12 +1,13 @@
 """Check an answer key by running its fix on the cluster (no LLM, no API cost).
 
-    python -m evals.check_fix INC-10 INC-27
+    python -m evals.check_fix INC-10 INC-27 --trials 3
 
 For each incident: wait until the cluster is healthy, inject it, wait for its alert,
 apply the first entry of `acceptable_actions` with kubectl, and watch for --watch
 seconds. The fix works when every OpsPilot alert clears and all pods are ready while
 the rest of the fault (load, changed settings) is still in place. The incident is
-always restored. Results go to evals/results/<date>-k8s-fix-check/<id>.json.
+always restored. Each trial is appended to evals/results/<date>-k8s-fix-check/<id>.json:
+one trial is not enough when the outcome depends on timing (INC-10 went both ways).
 
 This is an operator's tool: it does not go through the agent or its approval gate.
 """
@@ -59,6 +60,14 @@ def readings() -> dict:
     return out
 
 
+def connections(env) -> dict:
+    """Open client connections in postgres by user, so a trial shows who got the scarce slots."""
+    out = env.executor._query("exec", "postgres-0", "--", "psql", "-U", "postgres", "-tAF", " ", "-c",
+                              "select usename, count(*) from pg_stat_activity where backend_type = 'client backend' "
+                              "and usename <> 'postgres' group by 1 order by 1").stdout
+    return {user: int(n) for user, n in (line.split() for line in out.splitlines() if len(line.split()) == 2)}
+
+
 def check(env, incident: str, watch_s: float = 240, poll_s: float = 30, sleep=time.sleep, clock=time.monotonic) -> dict:
     key, scenario = load_answer_key(incident), load_scenario(incident)
     if not key.get("acceptable_actions"):
@@ -70,13 +79,13 @@ def check(env, incident: str, watch_s: float = 240, poll_s: float = 30, sleep=ti
         env.inject(scenario)
         if env.wait_alert(scenario, 480) is None:
             raise RuntimeError(f"no alert fired for {incident}")
-        before = readings()
+        before = {**readings(), "db_connections": connections(env)}
         for args in commands:
             env.executor._must(*args)
         start, healthy_after, after = clock(), None, []
         while healthy_after is None and clock() - start < watch_s:
             sleep(poll_s)
-            after.append({"s": round(clock() - start), **readings()})
+            after.append({"s": round(clock() - start), **readings(), "db_connections": connections(env)})
             if env.healthy_now():
                 healthy_after = after[-1]["s"]
     finally:
@@ -94,16 +103,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evals.check_fix", description=__doc__.splitlines()[0])
     parser.add_argument("incidents", nargs="+")
     parser.add_argument("--watch", type=float, default=240)
+    parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--out-dir", default=str(ROOT / "evals" / "results"))
     args = parser.parse_args(argv)
     now = datetime.now(timezone.utc)
     out_dir = Path(args.out_dir) / f"{now:%Y-%m-%d}-k8s-fix-check"
     env, (sha, dirty) = K8sEnv(), git_info()
-    for incident in args.incidents:
+    for incident in [i for i in args.incidents for _ in range(args.trials)]:
         result = check(env, incident, watch_s=args.watch)
         out_dir.mkdir(parents=True, exist_ok=True)
         meta = {"backend": "k8s", "checked_at": datetime.now(timezone.utc).isoformat(), "git_sha": sha, "git_dirty": dirty}
-        (out_dir / f"{incident}.json").write_text(json.dumps({**meta, **result}, indent=1) + "\n", encoding="utf-8")
+        path = out_dir / f"{incident}.json"
+        trials = json.loads(path.read_text(encoding="utf-8"))["trials"] if path.exists() else []
+        trials.append({**meta, **result})
+        summary = {"incident": incident, "fix_worked": f"{sum(t['fix_works'] for t in trials)} of {len(trials)} trials"}
+        path.write_text(json.dumps({**summary, "trials": trials}, indent=1) + "\n", encoding="utf-8")
         print(f"[check-fix] {incident}: {result['answer_key_fix']} -> "
               + (f"healthy after {result['healthy_after_s']} s" if result["fix_works"]
                  else f"still failing after {args.watch:.0f} s: {result['after_fix'][-1]['ratio_5xx']}"), flush=True)
