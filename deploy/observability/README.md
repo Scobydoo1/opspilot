@@ -43,7 +43,7 @@ renders `ServiceMonitor` and `PrometheusRule` objects that need the CRDs.
 | Alertmanager | `kube-prometheus-stack-alertmanager` | 9093 |
 | Grafana | `kube-prometheus-stack-grafana` | 80 |
 | Loki | `loki` | 3100 |
-| Tempo | `tempo` | 3200 (OTLP 4317 grpc, 4318 http) |
+| Tempo | `tempo` | 3100 (forwarded to local 3200; OTLP 4317 grpc, 4318 http) |
 
 ```bash
 kubectl -n observability port-forward svc/kube-prometheus-stack-prometheus 9090:9090

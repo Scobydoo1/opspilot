@@ -1,11 +1,11 @@
 # helm upgrade --install tempo grafana/tempo -n observability -f deploy/observability/tempo.yaml
-# Single binary (grafana/tempo chart). Service "tempo": query 3200, OTLP 4317/4318.
+# Single binary (grafana/tempo chart). Service "tempo": query 3100, OTLP 4317/4318.
 tempo:
   retention: 24h
-  # Pinned: Grafana's Tempo datasource, `make port-forward`, docs/setup.md and the
-  # agent's TEMPO_URL all use 3200 (the chart's own default may differ).
-  server:
-    http_listen_port: 3200
+  # Query API stays on the chart default 3100: chart 1.14.0 hard-codes Service port
+  # 3100 -> 3100, so another listen port leaves Tempo unreachable in the cluster.
+  # Grafana uses tempo.observability:3100; `make port-forward` maps local 3200 to it
+  # (local 3100 is Loki), which is where the agent's TEMPO_URL points.
   receivers:
     otlp:
       protocols:

@@ -113,7 +113,7 @@ grafana:
       type: tempo
       uid: tempo
       access: proxy
-      url: http://tempo.observability:3200
+      url: http://tempo.observability:3100
       jsonData:
         tracesToLogsV2:
           datasourceUid: loki

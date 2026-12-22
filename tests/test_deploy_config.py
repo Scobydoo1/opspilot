@@ -24,9 +24,22 @@ def test_uvicorn_writes_no_plain_text_access_lines(service):
     assert "--no-access-log" in _cmd(ROOT / "services" / service / "Dockerfile")
 
 
-def test_tempo_serves_http_on_3200():
+TEMPO_SERVICE_PORT = 3100  # grafana/tempo 1.14.0 hard-codes this port in templates/service.yaml
+
+
+def test_tempo_listens_on_the_port_its_service_exposes():
+    # the chart's Service always forwards 3100 -> 3100; any other listen port leaves Tempo unreachable
     values = yaml.safe_load((OBS / "tempo.yaml").read_text(encoding="utf-8"))
-    assert values["tempo"]["server"]["http_listen_port"] == 3200
+    port = values["tempo"].get("server", {}).get("http_listen_port", TEMPO_SERVICE_PORT)
+    assert port == TEMPO_SERVICE_PORT
+
+
+def test_grafana_and_port_forward_reach_tempo_on_its_service_port():
+    values = yaml.safe_load((OBS / "kube-prometheus-stack.yaml").read_text(encoding="utf-8"))
+    tempo = next(d for d in values["grafana"]["additionalDataSources"] if d["type"] == "tempo")
+    assert tempo["url"] == f"http://tempo.observability:{TEMPO_SERVICE_PORT}"
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert f"svc/tempo 3200:{TEMPO_SERVICE_PORT}" in makefile  # local 3200 keeps clear of Loki's 3100
 
 
 def _loki_trace_regex() -> re.Pattern:

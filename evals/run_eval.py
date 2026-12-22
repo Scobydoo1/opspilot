@@ -133,7 +133,7 @@ PORT_FORWARDS = {
                      "svc/kube-prometheus-stack-alertmanager 9093:9093"),
     "Prometheus": ("PROMETHEUS_URL", "http://localhost:9090", "/-/ready", "svc/kube-prometheus-stack-prometheus 9090:9090"),
     "Loki": ("LOKI_URL", "http://localhost:3100", "/ready", "svc/loki 3100:3100"),
-    "Tempo": ("TEMPO_URL", "http://localhost:3200", "/ready", "svc/tempo 3200:3200"),
+    "Tempo": ("TEMPO_URL", "http://localhost:3200", "/ready", "svc/tempo 3200:3100"),
 }
 
 

@@ -116,7 +116,7 @@ port-forward: ## forward Prometheus 9090, Alertmanager 9093, Grafana 3000, Loki 
 	$(KUBECTL) -n $(OBS_NS) port-forward svc/kube-prometheus-stack-alertmanager 9093:9093 & \
 	$(KUBECTL) -n $(OBS_NS) port-forward svc/kube-prometheus-stack-grafana 3000:80 & \
 	$(KUBECTL) -n $(OBS_NS) port-forward svc/loki 3100:3100 & \
-	$(KUBECTL) -n $(OBS_NS) port-forward svc/tempo 3200:3200 & \
+	$(KUBECTL) -n $(OBS_NS) port-forward svc/tempo 3200:3100 & \
 	$(KUBECTL) -n $(NS) port-forward svc/gateway 8000:8000 & \
 	echo "port-forwards running; Ctrl+C to stop"; wait
 

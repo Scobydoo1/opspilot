@@ -650,7 +650,7 @@ def test_reachability_check_names_every_port_forward(monkeypatch):
 
     env = _k8s_env(monkeypatch, only_tempo_down)
     problem = env.reachability_problem()
-    assert "Tempo" in problem and "http://localhost:3200" in problem and "svc/tempo 3200:3200" in problem
+    assert "Tempo" in problem and "http://localhost:3200" in problem and "svc/tempo 3200:3100" in problem
     env.http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503, text="not ready")))
     assert env.reachability_problem() is None  # an answer, even 503, means the port-forward works
 
