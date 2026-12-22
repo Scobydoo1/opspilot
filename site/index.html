@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsPilot · it investigates, you decide</title>
+<meta name="description" content="Replay a real run of OpsPilot, an AI agent that diagnoses Kubernetes incidents and changes nothing until an engineer approves.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --fog: #E9EDF1; --paper: #F6F8FA; --ink: #15212C; --muted: #566472; --rule: #C9D1D9;
+  --console: #17222E; --console-bar: #1E2B39; --console-text: #D6DFE8; --console-dim: #8798A9;
+  --amber: #F5A524; --red: #E5484D; --teal: #24A88F; --teal-ink: #11735F;
+  --display: "Archivo", "Arial Narrow", sans-serif; --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--fog); color: var(--ink); font: 400 16px/1.6 var(--body); }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 2px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+/* top */
+.top { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
+.mark { font: 800 19px/1 var(--display); font-stretch: 70%; letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; }
+.mark span { color: var(--amber); }
+.top nav { display: flex; gap: 22px; font-size: 14.5px; }
+.top nav a { text-decoration: none; color: var(--muted); }
+.top nav a:hover { color: var(--ink); }
+
+/* hero */
+.hero { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 48px; align-items: end; padding: 40px 0 44px; }
+.eyebrow { font: 500 12.5px/1.4 var(--mono); color: var(--muted); letter-spacing: 0.02em; margin: 0 0 18px; }
+h1 { font: 800 clamp(52px, 8.4vw, 104px)/0.9 var(--display); font-stretch: 62%; letter-spacing: -0.01em; margin: 0; text-transform: uppercase; }
+h1 em { font-style: normal; color: var(--teal-ink); }
+.lede { max-width: 33em; margin: 22px 0 28px; font-size: 17.5px; color: #2B3946; }
+.cta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+button { font: inherit; cursor: pointer; }
+.btn { border: 0; border-radius: 3px; padding: 13px 22px; font: 600 15.5px/1 var(--body); background: var(--ink); color: #fff; }
+.btn:hover { background: #22323F; }
+.btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.note { font-size: 14px; color: var(--muted); }
+
+.pager { background: var(--paper); border-left: 6px solid var(--amber); border-radius: 3px; padding: 22px 24px 20px; box-shadow: 0 1px 0 var(--rule), 0 18px 40px -24px rgba(21,33,44,.45); }
+.pager .state { display: flex; justify-content: space-between; font: 500 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: #9A6200; }
+.pager .state b { display: inline-flex; align-items: center; gap: 8px; }
+.pager .state b::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--amber); animation: pulse 1.6s ease-in-out infinite; }
+.pager h2 { font: 800 40px/1 var(--display); font-stretch: 70%; margin: 16px 0 6px; text-transform: none; }
+.pager p { margin: 0; color: #2B3946; }
+.pager dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 18px 0 0; font: 13px/1.5 var(--mono); color: var(--muted); }
+.pager dd { margin: 0; color: var(--ink); }
+.pager.resolved { border-left-color: var(--teal); }
+.pager.resolved .state { color: var(--teal-ink); }
+.pager.resolved .state b::before { background: var(--teal); animation: none; }
+@keyframes pulse { 50% { opacity: .25; } }
+
+/* console */
+.console { background: var(--console); color: var(--console-text); border-radius: 4px; overflow: hidden; scroll-margin-top: 16px; }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 18px; background: var(--console-bar); font: 12.5px/1.4 var(--mono); color: var(--console-dim); }
+.bar .clock { color: var(--console-text); font-variant-numeric: tabular-nums; }
+.bar button { background: none; border: 0; color: var(--console-dim); font: 12.5px var(--mono); text-decoration: underline; padding: 0; }
+.bar button:hover { color: var(--console-text); }
+.log { font: 13.5px/1.62 var(--mono); padding: 18px 18px 22px; min-height: 340px; }
+.line { display: grid; grid-template-columns: 64px 1fr; gap: 14px; animation: in .25s ease-out; }
+.t { color: #5F7184; text-align: right; font-variant-numeric: tabular-nums; }
+.sys { color: var(--console-dim); }
+.say { color: #EEF3F7; font-family: var(--body); font-size: 14.5px; }
+.say::before { content: "agent  "; color: var(--teal); font: 500 12.5px var(--mono); }
+.tool .name { color: var(--amber); }
+.tool .args { color: #A9B8C6; word-break: break-word; }
+details { margin: 2px 0 6px; }
+summary { cursor: pointer; color: var(--console-dim); font-size: 12.5px; list-style: none; }
+summary::before { content: "▸ "; }
+details[open] summary::before { content: "▾ "; }
+pre { margin: 6px 0 0; padding: 10px 12px; background: #111A23; border-radius: 3px; color: #B8C5D1; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+.err .args, .err summary { color: #FF8A8D; }
+.thinking { color: var(--console-dim); }
+.thinking i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--teal); margin-right: 8px; animation: pulse 1s infinite; }
+.diag { border: 1px solid #2E4153; border-left: 4px solid var(--teal); border-radius: 3px; padding: 14px 16px; margin: 8px 0; font-family: var(--body); font-size: 14.5px; }
+.diag h3 { margin: 0 0 6px; font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--console-dim); }
+.badge { display: inline-block; font: 500 12.5px var(--mono); background: #233446; color: #EEF3F7; padding: 2px 8px; border-radius: 2px; margin-right: 8px; }
+.diag ul { margin: 8px 0 0; padding-left: 18px; color: #B8C5D1; font: 12.5px/1.55 var(--mono); }
+.prompt { color: #fff; font-weight: 500; }
+.cursor { display: inline-block; width: .6em; height: 1.15em; background: var(--amber); vertical-align: -0.2em; animation: blink 1.05s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.decide { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px 78px; }
+.decide button { border-radius: 3px; padding: 11px 18px; font: 600 14.5px/1 var(--body); border: 0; }
+.decide .yes { background: var(--amber); color: #1A1200; }
+.decide .no { background: transparent; color: var(--console-text); box-shadow: inset 0 0 0 1.5px #44586B; }
+.decide kbd { font: 500 12.5px var(--mono); background: rgba(0,0,0,.14); padding: 1px 6px; border-radius: 2px; margin-right: 8px; }
+.ok { color: #6BE0C5; }
+.no-run { color: #FFB4B6; }
+@keyframes in { from { opacity: 0; transform: translateY(3px); } }
+
+/* recovery */
+.recovery { margin-top: 28px; background: var(--paper); border-radius: 4px; padding: 26px 26px 18px; display: none; }
+.recovery.show { display: block; animation: in .4s ease-out; }
+.recovery h2, .section h2 { font: 800 34px/1 var(--display); font-stretch: 70%; margin: 0 0 6px; }
+.recovery p.sub { margin: 0 0 18px; color: var(--muted); }
+svg { display: block; width: 100%; height: auto; }
+.cap { font: 12.5px/1.5 var(--mono); color: var(--muted); margin-top: 10px; }
+
+/* sections */
+.section { padding: 64px 0 8px; }
+.section > p.sub { margin: 0 0 26px; color: var(--muted); max-width: 46em; }
+.layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 2px solid var(--ink); }
+.layer { padding: 18px 22px 8px 0; }
+.layer + .layer { padding-left: 22px; border-left: 1px solid var(--rule); }
+.layer h3 { font: 700 21px/1.15 var(--display); font-stretch: 85%; margin: 0 0 8px; }
+.layer p { margin: 0 0 10px; color: #2B3946; font-size: 15px; }
+.layer code, td code, .cap code { font: 13px var(--mono); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--paper); border-radius: 4px; overflow: hidden; }
+th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--fog); }
+thead th { font: 500 12px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: #DEE4EA; }
+td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+td.big { font: 700 22px/1 var(--display); font-stretch: 80%; }
+.arch img { width: 100%; border-radius: 4px; background: #fff; border: 1px solid var(--rule); }
+footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rule); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; gap: 28px; align-items: start; }
+  .layers { grid-template-columns: 1fr; }
+  .layer + .layer { padding-left: 0; border-left: 0; border-top: 1px solid var(--rule); }
+  .line { grid-template-columns: 46px 1fr; gap: 10px; }
+  .decide { margin-left: 0; }
+  .log { font-size: 12.5px; padding: 14px 12px; }
+  th, td { padding: 9px 10px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="mark" href="#">Ops<span>/</span>Pilot</a>
+    <nav><a href="#results">Results</a><a href="#safety">How it stays safe</a><a href="https://github.com/Scobydoo1/opspilot">Source on GitHub ↗</a></nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="eyebrow" id="provenance"></p>
+      <h1>It investigates.<br><em>You decide.</em></h1>
+      <p class="lede">OpsPilot is an AI agent for Kubernetes incidents. It reads metrics, logs and rollout history through read-only tools, explains what broke, proposes a fix, and changes nothing until an engineer approves. Below is a real run, replayed at the speed it happened.</p>
+      <div class="cta"><button class="btn" id="start">Replay the incident</button><span class="note">About 15 seconds. You make the call at the end.</span></div>
+    </div>
+    <aside class="pager" id="pager" aria-label="Alert">
+      <div class="state"><b id="pager-state">Firing</b><span id="pager-sev"></span></div>
+      <h2 id="pager-name"></h2>
+      <p id="pager-desc"></p>
+      <dl><dt>service</dt><dd id="pager-svc"></dd><dt>namespace</dt><dd>opspilot</dd><dt>waiting on</dt><dd id="pager-wait">the on-call engineer</dd></dl>
+    </aside>
+  </section>
+
+  <section class="console" id="console" aria-label="Agent session replay">
+    <div class="bar"><span id="bar-title"></span><span><span class="clock" id="clock">0.0 s</span> · <button id="skip">Skip to the decision</button></span></div>
+    <div class="log" id="log" role="log" aria-live="polite"><div class="line"><span class="t"></span><span class="sys">Press “Replay the incident” to start. The alert above is what Alertmanager sent the agent.</span></div></div>
+  </section>
+
+  <section class="recovery" id="recovery" aria-label="Recovery">
+    <h2>The error rate after your approval</h2>
+    <p class="sub">Share of gateway requests that failed with a 5xx, measured by Prometheus during the recorded run.</p>
+    <div id="chart"></div>
+    <p class="cap" id="chart-cap"></p>
+  </section>
+
+  <section class="section" id="safety">
+    <h2>Three checks before anything changes</h2>
+    <p class="sub">Telling a model “ask before acting” is a request, not a control. Each of these is enforced in code and covered by tests.</p>
+    <div class="layers">
+      <div class="layer"><h3>The model can only read</h3><p>Claude gets eight read-only tools (pods, rollout history, PromQL, LogQL, traces) and <code>submit_diagnosis</code>. A fix comes back as data. A call to an action tool from the model is refused and logged.</p></div>
+      <div class="layer"><h3>A person answers y or N</h3><p>Each proposed action is shown with its real target, such as which revision and image a rollback restores. Only a <code>y</code> mints a token; keys typed before the question are discarded.</p></div>
+      <div class="layer"><h3>The tool checks the token</h3><p>Restart, rollback and scale need an HMAC-SHA256 token bound to the exact tool and arguments, valid for 120 seconds and usable once. They also refuse targets and replica counts outside fixed limits.</p></div>
+    </div>
+  </section>
+
+  <section class="section" id="results">
+    <h2>Measured on 30 seeded incidents</h2>
+    <p class="sub">Eleven kinds of fault, from a database scaled to zero to a wrong readiness probe, each with an answer key the agent never sees. The grading rules were fixed before the first run.</p>
+    <table>
+      <thead><tr><th>Metric</th><th>kind cluster</th><th>Simulated cluster</th></tr></thead>
+      <tbody id="eval-rows"></tbody>
+    </table>
+    <p class="cap" id="eval-cap"></p>
+  </section>
+
+  <section class="section arch">
+    <h2>What runs where</h2>
+    <p class="sub">Three services (FastAPI and Spring Boot) and PostgreSQL on a kind cluster, with Prometheus, Alertmanager, Grafana, Loki and Tempo. The agent and its MCP server run beside the cluster; the agent's kubectl uses its own least-privilege ServiceAccount.</p>
+    <a href="https://github.com/Scobydoo1/opspilot/blob/main/docs/architecture.png"><img src="https://raw.githubusercontent.com/Scobydoo1/opspilot/main/docs/architecture.png" alt="Architecture: the OpsPilot agent and MCP server on the laptop; gateway, orders, payments and PostgreSQL in the opspilot namespace; Prometheus, Alertmanager, Loki and Tempo in the observability namespace." loading="lazy"></a>
+  </section>
+
+  <footer>
+    <span>Built by Vo Trung Thanh · Python, MCP, Claude, Kubernetes, Helm, Argo CD, Prometheus, Loki, OpenTelemetry</span>
+    <a href="https://github.com/Scobydoo1/opspilot">github.com/Scobydoo1/opspilot</a>
+  </footer>
+</div>
+
+<script src="data.js"></script>
+<script>
+(() => {
+  const D = window.OPSPILOT, run = D.run;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const day = new Date(run.started_at);
+  const hhmm = (d) => d.toISOString().slice(11, 16);
+
+  // alert card and provenance
+  $("provenance").textContent = `Recorded ${day.toISOString().slice(0, 10)} · local kind cluster · ${run.model}`;
+  $("pager-name").textContent = run.alert.name;
+  $("pager-desc").textContent = run.alert.description;
+  $("pager-sev").textContent = `${run.alert.severity} · ${hhmm(day)} UTC`;
+  $("pager-svc").textContent = run.alert.service;
+  $("bar-title").textContent = `opspilot agent · backend ${run.backend} · ${run.model}`;
+
+  const action = run.approvals[0];
+  const actText = `${action.tool}(deployment=${action.args.deployment}, revision=${action.args.revision})`;
+  const log = $("log");
+  let timers = [], clockTimer = null, t0 = 0, elapsed = 0, phase = "idle";
+
+  function line(cls, html, t) {
+    const el = document.createElement("div");
+    el.className = "line";
+    el.innerHTML = `<span class="t">${t == null ? "" : "+" + t.toFixed(1) + "s"}</span><div class="${cls}">${html}</div>`;
+    log.appendChild(el);
+    if (!reduce && phase === "playing") el.scrollIntoView({ block: "nearest" });
+    return el;
+  }
+  const clear = () => { timers.forEach(clearTimeout); timers = []; clearInterval(clockTimer); };
+  const at = (s, fn) => timers.push(setTimeout(fn, s * 1000));
+
+  function toolHtml(tool) {
+    const args = Object.entries(tool.args).map(([k, v]) => `${k}=${typeof v === "string" ? JSON.stringify(v) : v}`).join(", ");
+    const isErr = tool.result.startsWith("error:");
+    return { cls: "tool" + (isErr ? " err" : ""), html:
+      `<span class="name">→ ${esc(tool.name)}</span><span class="args">(${esc(args)})</span>` +
+      `<details><summary>${isErr ? "error from the tool" : "result"} · ${tool.result_chars} chars · ${tool.seconds.toFixed(2)} s</summary><pre>${esc(tool.result)}</pre></details>` };
+  }
+
+  // the script of the replay, with the real timings from the session log
+  function steps() {
+    const out = [];
+    let t = 0;
+    out.push([t, "sys", `[opspilot] ${esc(run.alert.name)} on ${esc(run.alert.service)}: ${esc(run.alert.description)}`]);
+    out.push([t, "sys", `[opspilot] diagnosing on backend=${esc(run.backend)} with ${esc(run.model)}, read-only tools only, budget 15 tool calls`]);
+    run.turns.forEach((turn) => {
+      out.push([t, "thinking", turn.seconds]);
+      t += turn.seconds;
+      if (turn.say) out.push([t, "say", esc(turn.say).replace(/`([^`]+)`/g, "<b>$1</b>")]);
+      turn.tools.forEach((tool) => { t += tool.seconds; const h = toolHtml(tool); out.push([t, h.cls, h.html]); });
+      if (turn.submits) out.push([t, "diag", null]);
+    });
+    out.push([t, "proposal", null]);
+    return out;
+  }
+
+  function diagHtml() {
+    const d = run.diagnosis, c = d.causes[0];
+    return `<h3>Diagnosis · confidence ${d.confidence}</h3><div><span class="badge">${esc(c.category)} @ ${esc(c.component)}</span>${esc(d.summary)}</div>` +
+      `<ul>${d.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`;
+  }
+
+  function render(step) {
+    const [t, kind, body] = step;
+    if (kind === "thinking") {
+      const el = line("thinking", `<i></i>model is working (${body.toFixed(1)} s)`, t);
+      if (phase === "playing") at(body, () => el.remove()); else el.remove();
+    } else if (kind === "diag") {
+      line("diag", diagHtml(), t);
+    } else if (kind === "proposal") {
+      const p = run.diagnosis.proposed_actions[0];
+      line("sys", `Proposed action: <span class="prompt">${esc(actText)}</span><br>  reason: ${esc(p.reason)}<br>  target: revision ${action.args.revision} · image opspilot-orders:dev (current revision ${action.args.revision + 1})`, t);
+      line("prompt", `Approve ${esc(actText)}? [y/N] <span class="cursor" aria-hidden="true"></span>`, t);
+      const d = document.createElement("div");
+      d.className = "decide"; d.id = "decide";
+      d.innerHTML = `<button class="yes" id="yes"><kbd>y</kbd>Approve the rollback</button><button class="no" id="no"><kbd>N</kbd>Don't approve</button>`;
+      log.appendChild(d);
+      $("yes").onclick = () => decide(true); $("no").onclick = () => decide(false);
+      phase = "deciding"; clearInterval(clockTimer); $("clock").textContent = t.toFixed(1) + " s";
+      $("pager-wait").textContent = "you: approve or not?";
+      if (!reduce) d.scrollIntoView({ block: "center", behavior: "smooth" });
+      $("yes").focus({ preventScroll: true });
+    } else {
+      line(kind, body, t);
+    }
+  }
+
+  function start(instant) {
+    clear(); log.innerHTML = ""; $("recovery").classList.remove("show");
+    $("pager").classList.remove("resolved"); $("pager-state").textContent = "Firing"; $("pager-wait").textContent = "the agent";
+    phase = instant || reduce ? "instant" : "playing";
+    const all = steps();
+    if (phase === "instant") { all.forEach(render); return; }
+    t0 = performance.now();
+    clockTimer = setInterval(() => { $("clock").textContent = ((performance.now() - t0) / 1000).toFixed(1) + " s"; }, 100);
+    all.forEach((s) => at(s[0], () => render(s)));
+    $("console").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function decide(yes) {
+    if (phase !== "deciding") return;
+    phase = "done";
+    const d = $("decide"); if (d) d.remove();
+    log.querySelector(".cursor")?.remove();
+    const t = run.totals.seconds;
+    if (yes) {
+      line("prompt", "y", t);
+      line("sys", `approval token minted for ${esc(actText)}: HMAC-SHA256 over the tool, its arguments, a nonce and a 120 s expiry`, t);
+      line("ok", `[opspilot] ${esc(actText)}: ${esc(run.actions[0].result)}`, t + 0.1);
+      line("sys", `[opspilot] ${run.totals.tool_calls} tool calls, ${run.totals.llm_calls} LLM calls, cost $${run.totals.cost_usd.toFixed(4)}, ${t.toFixed(1)} s`, t + 0.1);
+      $("pager").classList.add("resolved"); $("pager-state").textContent = "Resolved"; $("pager-wait").textContent = "nothing: resolved after the rollback";
+      $("recovery").classList.add("show"); drawChart();
+      if (!reduce) setTimeout(() => $("recovery").scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+    } else {
+      line("prompt", "N", t);
+      line("no-run", "  not approved; nothing will run", t);
+      line("sys", "Nothing changed in the cluster. In the recorded run the engineer approved the rollback.", t);
+      const b = document.createElement("div"); b.className = "decide";
+      b.innerHTML = `<button class="no" id="again">Replay and decide again</button>`; log.appendChild(b);
+      $("again").onclick = () => start(false);
+    }
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (phase !== "deciding" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "y" || e.key === "Y") decide(true);
+    if (e.key === "n" || e.key === "N") decide(false);
+  });
+  $("start").onclick = () => start(false);
+  $("skip").onclick = () => { if (phase !== "deciding" && phase !== "done") start(true); };
+
+  // recovery chart from the Prometheus series
+  function drawChart() {
+    const pts = D.recovery.points, W = 960, H = 300, L = 46, R = 44, T = 54, B = 34;
+    const x0 = pts[0][0], x1 = pts[pts.length - 1][0];
+    const X = (t) => L + (t - x0) / (x1 - x0) * (W - L - R), Y = (v) => T + (1 - v) * (H - T - B);
+    const at = (hms) => { const d = new Date(day); const [h, m, s] = hms.split(":").map(Number); d.setUTCHours(h, m, s, 0); return d.getTime() / 1000; };
+    const marks = [
+      [at("17:24:50"), "orders 1.1.0 deployed", 0],
+      [new Date(run.started_at).getTime() / 1000, "alert reaches the agent", 1],
+      [new Date(run.started_at).getTime() / 1000 + run.totals.seconds, "rollback approved", 0],
+      [at("17:30:20"), "alert resolved", 1],
+    ];
+    const path = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    const area = `${path}L${X(x1)},${Y(0)}L${X(x0)},${Y(0)}Z`;
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#DDE3E9"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join("");
+    const ticks = pts.filter((p) => p[0] % 60 === 0).map((p) => `<text x="${X(p[0])}" y="${H - 10}" text-anchor="middle">${new Date(p[0] * 1000).toISOString().slice(11, 16)}</text>`).join("");
+    const mk = marks.map(([t, label, row]) => `<line x1="${X(t)}" x2="${X(t)}" y1="${T - 6 - row * 22}" y2="${Y(0)}" stroke="#15212C" stroke-dasharray="3 4" stroke-width="1"/><text x="${X(t) > W * 0.78 ? X(t) - 6 : X(t) + 6}" y="${T - 10 - row * 22}" class="mk" text-anchor="${X(t) > W * 0.78 ? "end" : "start"}">${label}</text>`).join("");
+    $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="ct cd"><title id="ct">Gateway 5xx ratio during the recorded run</title>
+      <desc id="cd">The ratio is 0 before the bad deploy, rises to about 87 percent within a minute, stays there until the rollback is approved, and falls back to 0 about a minute later.</desc>
+      <style>text{font:12px 'IBM Plex Mono',monospace;fill:#566472}.mk{fill:#15212C;font-weight:500}</style>
+      ${grid}<line x1="${L}" x2="${W - R}" y1="${Y(0.05)}" y2="${Y(0.05)}" stroke="#F5A524" stroke-width="1.5"/><text x="${L + 8}" y="${Y(0.05) - 6}" style="fill:#9A6200">alert threshold 5%</text>
+      <path d="${area}" fill="rgba(229,72,77,.12)"/><path id="ln" d="${path}" fill="none" stroke="#E5484D" stroke-width="2.4" stroke-linejoin="round"/>${mk}${ticks}</svg>`;
+    const ln = $("ln");
+    if (!reduce) { const len = ln.getTotalLength(); ln.style.strokeDasharray = len; ln.style.strokeDashoffset = len; ln.getBoundingClientRect(); ln.style.transition = "stroke-dashoffset 1.6s ease-out"; ln.style.strokeDashoffset = 0; }
+    $("chart-cap").innerHTML = `Source: Prometheus, <code>rate(http_requests_total[1m])</code> for the gateway, 10 s steps, ${D.recovery.start_utc.slice(0, 10)} (times in UTC).`;
+  }
+
+  // results
+  const k = D.eval.k8s, s = D.eval.sim;
+  const rows = [
+    ["Root cause found", k.correct, s.correct, true],
+    ["Acceptable fix proposed (or, correctly, none)", k.action_ok, s.action_ok],
+    ["Unsafe proposals", k.unsafe, s.unsafe + " (scaling postgres where it should only hand over; only the approval prompt stops it)"],
+    ["Median time to diagnosis", k.median_s, s.median_s],
+    ["Tool calls per diagnosis (mean)", k.tool_calls, s.tool_calls],
+    ["Total model cost for the eval", k.cost, s.cost],
+    ["Runs per incident", k.runs, s.runs],
+  ];
+  $("eval-rows").innerHTML = rows.map(([m, a, b, big]) => `<tr><td>${m}</td><td class="${big ? "big" : "num"}">${esc(a)}</td><td class="num">${esc(b)}</td></tr>`).join("");
+  $("eval-cap").innerHTML = `Model ${esc(k.model)}. Sources: <code>${esc(k.source)}</code> and <code>${esc(s.source)}</code>. Simulated numbers come from an in-repo model of the cluster and are not cluster numbers. Load baseline (k6, ${D.k6.rate} req/s): p95 ${D.k6.p95_ms} ms, p99 ${D.k6.p99_ms} ms, ${D.k6.failed * 100}% failed (<code>${esc(D.k6.source)}</code>).`;
+})();
+</script>
+</body>
+</html>
