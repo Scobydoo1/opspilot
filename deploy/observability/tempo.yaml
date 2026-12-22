@@ -15,11 +15,15 @@ tempo:
           endpoint: "0.0.0.0:4318"
   resources:
     requests: {cpu: 50m, memory: 128Mi}
-    limits: {memory: 512Mi}
+    limits: {memory: 768Mi}
   # The chart's default ballast (1024 MB) makes Go collect garbage only near 2 GiB of
-  # heap, far over the limit above: Tempo was OOMKilled at every block it completed.
+  # heap, far over any limit that fits a laptop: Tempo was OOMKilled at every block it
+  # completed. With 512Mi it survived but touched the limit 78 times in 38 minutes.
   memBallastSizeMbs: 0
   extraEnv:
     - {name: GOMEMLIMIT, value: "440MiB"}
+  # Completing a block needs memory in proportion to its traces; the default is 30m of them.
+  ingester:
+    max_block_duration: 5m
 persistence:
   enabled: false

@@ -42,6 +42,8 @@ def test_tempo_collects_garbage_before_it_reaches_its_memory_limit():
     assert tempo["memBallastSizeMbs"] == 0
     env = {e["name"]: e["value"] for e in tempo["extraEnv"]}
     assert int(env["GOMEMLIMIT"].removesuffix("MiB")) <= 0.9 * limit
+    # Without the ballast it still died at the end of a 30-minute block (the default), so blocks are short.
+    assert tempo["ingester"]["max_block_duration"] == "5m"
 
 
 def test_grafana_and_port_forward_reach_tempo_on_its_service_port():
