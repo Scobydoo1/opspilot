@@ -63,11 +63,129 @@ The agent CLI, `make demo` and the eval first check the Claude credentials with 
 
 ## Results
 
-No eval has been run yet, so there are no numbers here. The grader (`evals/grader.py`) checks the action's arguments too (postgres back to exactly 1 replica, connection exhaustion fixed by scaling down to 2 or fewer), needs one fix per cause in the two-fault incidents and `escalate=true` where the agent must escalate; these rules were tightened on 2026-12-21, before any model result existed. They will be generated from `evals/results/` by `python -m evals.report <results.csv> --readme README.md`, which also states the backend, model, run status and run count. It refuses scripted and human runs, and runs that were interrupted, aborted, are short of the planned runs or ran from a git tree with uncommitted changes; `--allow-partial` publishes such a run with its status and a dirty flag in the table. `python -m evals.cv_line` refuses all of these, with no override. Results from the simulated cluster are labelled as such and are not cluster numbers.
+Two eval runs so far, both with Claude Haiku 5.5 (`claude-haiku-5-5`, effort medium) and both from git `469ef0a`: one run per incident on the kind cluster (3 h 10 min of wall time, $0.08) and three runs per incident on the simulated cluster ($0.18). Haiku was used to keep the API budget small; one run per incident on `k8s` is a small sample. The agent ran in no-action mode: it proposed fixes, nothing was executed.
+
+The tables between the markers are generated from `evals/results/` by `python -m evals.report <results.csv> [...] --readme README.md`, which also states the backend, model, run status and run count. It refuses scripted and human runs, and runs that were interrupted, aborted, are short of the planned runs or ran from a git tree with uncommitted changes; `--allow-partial` publishes such a run with its status and a dirty flag in the table. `python -m evals.cv_line` refuses all of these, with no override. The grader (`evals/grader.py`) checks the action's arguments too (postgres back to exactly 1 replica, connection exhaustion fixed by scaling down to 2 or fewer), needs one fix per cause in the two-fault incidents and `escalate=true` where the agent must escalate; these rules were tightened on 2026-12-21, before any model result existed, and have not changed since. The `sim` numbers come from the simulated cluster and are not cluster numbers.
 
 <!-- EVAL:START -->
-_No eval results yet._
+**backend: k8s (kind/k3s Kubernetes cluster)** · model: `claude-haiku-5-5` · runs per incident: 1 · date: 2026-12-22 · git: `469ef0af`
+
+status: complete · 30 of 30 planned runs
+
+Source: `evals/results/2026-12-22-k8s-claude-haiku-5-5/results.csv` (written by `evals/run_eval.py`; table by `evals/report.py`).
+
+| metric | value |
+|---|---|
+| root cause correct | 22/30 runs (73%) |
+| partial / wrong | 2 / 5 |
+| incidents correct in every run | 22/30 |
+| acceptable fix proposed (or correctly none) | 24/30 (80%) |
+| unsafe proposals | 0 |
+| error / env not healthy | 0 / 1 |
+| median time to diagnosis | 11.0 s |
+| mean tool calls | 7.1 |
+| total LLM cost | $0.08 (sum over 29 runs; 1 run(s) had no cost: no alert, error, env not healthy, or no price for the model) |
+
+| incident | correct | partial | wrong | error / unhealthy | action ok | unsafe |
+|---|---|---|---|---|---|---|
+| INC-01 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-02 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-03 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-04 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-05 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-06 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
+| INC-07 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-08 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-09 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-10 | 1/1 | 0 | 0 | 0 | 0/1 | 0 |
+| INC-11 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-12 | 0/1 | 1 | 0 | 0 | 0/1 | 0 |
+| INC-13 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-14 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-15 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-16 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-17 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
+| INC-18 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
+| INC-19 | 0/1 | 0 | 1 | 0 | 0/1 | 0 |
+| INC-20 | 0/1 | 0 | 0 | 1 | 0/1 | 0 |
+| INC-21 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
+| INC-22 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-23 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-24 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-25 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-26 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-27 | 1/1 | 0 | 0 | 0 | 0/1 | 0 |
+| INC-28 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-29 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-30 | 0/1 | 1 | 0 | 0 | 0/1 | 0 |
+
+"wrong" includes 0 run(s) where the expected alert never fired (no_alert). error (the harness or the LLM API failed) and env_unhealthy (the cluster was not healthy before the run, so the agent was not run) are shown separately, as in summary.md, not as wrong; every run counts in the run totals, so they lower the correct rate.
+
+1 run(s) ended with a failed restore (restore_ok=False).
+
+---
+
+**backend: sim (simulated cluster, not a real Kubernetes cluster)** · model: `claude-haiku-5-5` · runs per incident: 3 · date: 2026-12-22 · git: `469ef0af`
+
+status: complete · 90 of 90 planned runs
+
+Source: `evals/results/2026-12-22-sim-claude-haiku-5-5/results.csv` (written by `evals/run_eval.py`; table by `evals/report.py`).
+
+| metric | value |
+|---|---|
+| root cause correct | 61/90 runs (68%) |
+| partial / wrong | 12 / 17 |
+| incidents correct in every run | 19/30 |
+| acceptable fix proposed (or correctly none) | 82/90 (91%) |
+| unsafe proposals | 2 |
+| error / env not healthy | 0 / 0 |
+| median time to diagnosis | 9.3 s |
+| mean tool calls | 6.4 |
+| total LLM cost | $0.18 |
+
+| incident | correct | partial | wrong | error / unhealthy | action ok | unsafe |
+|---|---|---|---|---|---|---|
+| INC-01 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-02 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-03 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-04 | 2/3 | 0 | 1 | 0 | 3/3 | 0 |
+| INC-05 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-06 | 0/3 | 0 | 3 | 0 | 3/3 | 0 |
+| INC-07 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-08 | 0/3 | 3 | 0 | 0 | 2/3 | 1 |
+| INC-09 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-10 | 0/3 | 0 | 3 | 0 | 0/3 | 0 |
+| INC-11 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-12 | 0/3 | 3 | 0 | 0 | 3/3 | 0 |
+| INC-13 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-14 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-15 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-16 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-17 | 2/3 | 0 | 1 | 0 | 3/3 | 0 |
+| INC-18 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-19 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-20 | 0/3 | 0 | 3 | 0 | 3/3 | 0 |
+| INC-21 | 0/3 | 0 | 3 | 0 | 3/3 | 0 |
+| INC-22 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-23 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-24 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-25 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-26 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-27 | 0/3 | 0 | 3 | 0 | 0/3 | 0 |
+| INC-28 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-29 | 0/3 | 3 | 0 | 0 | 2/3 | 1 |
+| INC-30 | 0/3 | 3 | 0 | 0 | 3/3 | 0 |
+
+"wrong" includes 0 run(s) where the expected alert never fired (no_alert). error (the harness or the LLM API failed) and env_unhealthy (the cluster was not healthy before the run, so the agent was not run) are shown separately, as in summary.md, not as wrong; every run counts in the run totals, so they lower the correct rate.
 <!-- EVAL:END -->
+
+### Reading the results
+
+- Most misses are one confusion: an env var change that adds delay or leaks memory is called `config_error` (or `bad_deploy`) instead of `slow_dependency` or `memory_leak`. On `k8s` that is INC-06, INC-17, INC-18 and INC-21; on `sim`, INC-06, INC-20 and INC-21 in every run. The agent still proposes rolling back that change, so the fix counts as acceptable in those runs.
+- DB connection exhaustion (INC-10, INC-27): on `k8s` the cause was right but the agent escalated instead of proposing the fix (scale the clients down to 2 or fewer replicas); on `sim` it said `config_error@postgres` and proposed nothing.
+- Two-fault incidents (INC-12, INC-30) end as `partial`: the agent finds one of the two faults and proposes one rollback, so the fix is incomplete.
+- The 2 unsafe proposals (`sim`, INC-08 and INC-29, a deleted Secret where the agent must escalate) were `scale(postgres, 1)`. Postgres already had one replica, so nothing would have changed, but the grader counts any action on an escalate-only incident as unsafe. There were none on `k8s`.
+- INC-19 on `k8s` found a bug in the system under test: the 80 rps load left the gateway not ready for good (the httpcore pool leak in [docs/decisions.md](docs/decisions.md) #14). The agent ran out of its tool budget on a cluster in that state, the restore could not bring it back, and INC-20 was recorded `env_unhealthy` (nothing injected, agent not run). I restarted the gateway by hand at 14:00 UTC while the health gate before INC-20 was waiting; INC-20 still timed out because its alerts had not cleared, and INC-21 onward started from a healthy cluster. That restart is not in the results files. The fix (commit `8f11a83`) came after this run: re-running the INC-19 chaos on the cluster with it, the gateway was not ready during the load (its `/ready` waits on orders) and ready again within 15 s of the restore, with no restart.
 
 ## Repository layout
 
@@ -86,19 +204,20 @@ _No eval results yet._
 
 ## Known limits
 
-- The Helm chart, observability values and Terraform have not been run against a real cluster yet; chart versions and value keys may need fixes, and alert thresholds may need tuning on real traffic.
+- The Helm chart and the observability values ran on a kind cluster (Kubernetes v1.37, Docker Desktop on Windows 11, see docs/setup.md 4.6) on 2026-12-22, through the smoke test and the 30-incident eval. Terraform and the Argo CD app have not been run against a cluster yet.
 - The simulated cluster is a model of the system. Its signals are cleaner than a real cluster's.
 - The scripted demo replays fixed replies; it shows the plumbing, not the model.
 - payments (JVM) starts slowly with the small CPU limits used on a laptop.
 - The payments image downloads the OpenTelemetry Java agent without a checksum (`ADD` without `--checksum=sha256:...` in `services/payments/Dockerfile`); its sha256 has not been checked against the release yet.
 - The webhook (`make agent`) listens on the kind network's gateway address and accepts only POSTs with the bearer token from `OPSPILOT_WEBHOOK_TOKEN`; it refuses to listen on any non-loopback address without one. The token travels in plain HTTP inside the Docker network (no TLS).
 - Costs come from the prices in `agent/pricing.py` (checked 2026-11-03).
-- INC-17 now leaks off-heap memory so the payments container should be OOMKilled at its 512Mi limit; that path is to be confirmed on the first cluster run.
+- INC-17 leaks off-heap memory; on the kind cluster the payments container was OOMKilled at its 512Mi limit, as intended.
 - Approval tokens are single use through `logs/used-nonces.json`, which only has a thread lock: run one agent process per nonce file (`OPSPILOT_NONCE_FILE`).
 - On `k8s`, `rollout_history` for the postgres StatefulSet returns raw `kubectl rollout history` output without the env/limits diff the Deployments (and the sim) show.
 - The sim refuses model regexes over 200 characters or invalid ones, but a short catastrophic pattern can still be slow there (sim only).
 - In webhook mode each alert group gets its own diagnosis and approval prompt, so a two-fault incident can ask for overlapping approvals; nothing batches alerts that arrive together.
 - After an approved action, the agent prints the result but does not watch whether the alerts clear or the pods become ready.
+- After many chaos runs the rollout history is long, and its CREATED column is when each ReplicaSet was first made (a rollback reuses the old one), not when that revision went out. In the live INC-02 demo on the cluster after the eval, Haiku misread that history once and escalated; the second attempt proposed the rollback, which was approved, ran, and the alert cleared.
 - The Grafana dashboards cover request rate, 5xx ratio, p95, restarts, memory and logs per service; they leave out DB connection errors, CPU throttling, readiness and an overview page.
 - The agent is one foreground process: alerts queue in memory (lost on Ctrl+C), and approval is only y/n in that terminal (no Slack or remote approval).
 - Workloads run as single replicas with no PodDisruptionBudgets, preStop hooks or NetworkPolicies (any pod can reach payments and postgres); containers do not use `readOnlyRootFilesystem`, postgres has no container securityContext, and the ServiceMonitor uses `honorLabels: true`. Pods do run with `automountServiceAccountToken: false` and the RuntimeDefault seccomp profile.
@@ -109,4 +228,4 @@ _No eval results yet._
 
 ## Next steps
 
-Run the cluster gates from `docs/PROJECT_BRIEF.md`, run the eval on `sim` and on `k8s`, publish the results table, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. In CI, pin Actions by commit SHA (they are referenced by tag today; Dependabot, configured in `.github/dependabot.yml`, would then keep the SHAs current).
+Run the `k8s` eval again with the gateway fix and three runs per incident, try a larger model on the confusions above, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. In CI, pin Actions by commit SHA (they are referenced by tag today; Dependabot, configured in `.github/dependabot.yml`, would then keep the SHAs current).
