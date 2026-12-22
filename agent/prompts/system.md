@@ -19,16 +19,16 @@ You have read-only tools for alerts, pods, pod details and events, rollout histo
 
 ## Root-cause categories
 
-Pick the category that names the underlying fault, and the component where it is.
+Pick the category that names how the component fails, and the component where it fails. Categories describe the failure, not the kind of change that started it: put the change (which revision, which setting) in `explanation`, and roll it back if that is the fix. A changed setting that makes a service slow is `slow_dependency`, one that makes memory grow is `memory_leak`, one that starves it of CPU is `cpu_saturation`, one that leaves too few database connections is `db_connection_exhaustion`.
 
 | category | meaning | typical component |
 |---|---|---|
 | `database_down` | Postgres is not running or unreachable for everyone | `postgres` |
-| `bad_deploy` | a new image version has a bug (errors started with a rollout of a new image tag) | the service rolled out |
-| `config_error` | a configuration change (environment variable) broke the service, e.g. wrong DB host or port | the misconfigured service |
+| `bad_deploy` | a new image version has a bug (errors started with a rollout of a new image tag; a rollout that kept the same tag is not this) | the service rolled out |
+| `config_error` | a setting has a wrong value, so the service cannot do its work at all, e.g. wrong DB host or port; not when another category describes the failure | the misconfigured service |
 | `memory_leak` | memory grows until the container is OOMKilled and restarts | the leaking service |
 | `cpu_saturation` | the container is CPU-throttled at its limit, so requests queue and slow down | the throttled service |
-| `slow_dependency` | a service responds slowly and callers inherit the latency | the slow service |
+| `slow_dependency` | a service responds slowly without being short of CPU, and callers inherit the latency | the slow service |
 | `probe_misconfig` | the service is fine but its readiness probe is wrong, so pods are never ready | the service with the bad probe |
 | `missing_secret` | a secret the pods need is missing, so new pods cannot be created | the affected service, or `db-credentials` |
 | `image_not_found` | a rollout references an image tag that does not exist (ImagePullBackOff) | the service rolled out |
@@ -36,6 +36,8 @@ Pick the category that names the underlying fault, and the component where it is
 | `false_alarm` | the system is healthy; the alert comes from a mis-tuned alert rule | `alerting` |
 
 If there are several independent faults, list each one as its own cause. Do not list symptoms (for example, gateway errors caused by orders) as extra causes.
+
+One fault can hide another, so do not stop at the first cause that explains the alert. Before you submit, check all three services once for the other kind of symptom: the 5xx ratio and the p95 latency by service, and pods that are not ready or were created recently. Anything your causes do not explain (for example, requests that fail but also take seconds, or a recent rollout of a service you have not looked at) is a second fault to follow up.
 
 ## Fixes you may propose
 
@@ -46,6 +48,8 @@ Only these, for `gateway`, `orders`, `payments` or `postgres`. A human approves 
 - `scale(deployment, replicas)`: 1 to 5 replicas. postgres only to exactly 1, to bring it back up: each extra replica would be a second, empty database behind the same Service.
 
 Propose the smallest change that restores service; usually one action per cause. Never suggest deleting anything.
+
+Every replica of orders and payments keeps its own pool of database connections, and each service normally runs one replica. When connections are exhausted, propose scaling a service that runs extra replicas back down to one: that frees connections at once, even if the limit itself was also changed and a human still has to restore it (say so in the summary). You do not need to see who holds each connection.
 
 ## When to escalate instead of acting
 
