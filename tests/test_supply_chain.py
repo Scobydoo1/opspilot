@@ -38,9 +38,20 @@ def test_third_party_images_in_the_chart_and_chaos_are_pinned_by_digest():
         assert DIGEST.search(image), image
 
 
-def test_every_action_is_pinned_to_a_commit():
-    uses = [s["uses"] for job in CI["jobs"].values() for s in job.get("steps", []) if "uses" in s]
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda p: p.name)
+def test_every_action_is_pinned_to_a_commit(workflow):
+    wf = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    uses = [s["uses"] for job in wf["jobs"].values() for s in job.get("steps", []) if "uses" in s]
     assert uses and all(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in uses), uses
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda p: p.name)
+def test_workflows_default_to_a_read_only_token(workflow):
+    wf = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    assert wf["permissions"] == {"contents": "read"}
 
 
 def test_ci_fails_on_known_vulnerabilities_before_images_are_pushed():

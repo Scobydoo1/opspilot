@@ -2,6 +2,8 @@
 
 An AI agent that diagnoses incidents in a small Kubernetes microservices system, proposes a fix, and acts only after a human approves it. It talks to the cluster through an MCP server and is measured on 30 seeded incidents.
 
+**Demo:** https://scobydoo1.github.io/opspilot/ replays a real run from the kind cluster (INC-02, 22 Dec 2026, `claude-haiku-5-5`) and waits for you to approve the rollback. It is a recording, built by `site/build_data.py` from the agent's session log and Prometheus; nothing runs behind it.
+
 ![Architecture](docs/architecture.png)
 
 ## How it works
