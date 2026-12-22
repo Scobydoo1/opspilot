@@ -29,6 +29,19 @@ final class LogCapture implements AutoCloseable {
                 .orElse(null);
     }
 
+    /** The given key-value of the last event with this message, or null if there is none. */
+    String valueOf(String msg, String key) {
+        List<ILoggingEvent> events = List.copyOf(appender.list);
+        String found = null;
+        for (ILoggingEvent e : events) {
+            if (msg.equals(e.getFormattedMessage()) && e.getKeyValuePairs() != null) {
+                found = e.getKeyValuePairs().stream().filter(kv -> kv.key.equals(key))
+                        .map(kv -> String.valueOf(kv.value)).findFirst().orElse(found);
+            }
+        }
+        return found;
+    }
+
     @Override
     public void close() {
         root.detachAppender(appender);

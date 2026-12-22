@@ -1,6 +1,7 @@
 package dev.opspilot.payments;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -168,5 +169,38 @@ class PaymentsApiTest {
     @Test
     void unknownPathIs404NotServerError() throws Exception {
         mvc.perform(get("/nope")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void frameworkErrorsGiveAGenericDetailAndTheRequestId() throws Exception {
+        mvc.perform(get("/admin/select-password-from-users").header("X-Request-ID", "req-404"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("not found"))
+                .andExpect(jsonPath("$.request_id").value("req-404"));
+        mvc.perform(delete("/payments").header("X-Request-ID", "req-405"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.detail").value("method not allowed"))
+                .andExpect(jsonPath("$.request_id").value("req-405"));
+    }
+
+    @Test
+    void serverErrorsCarryTheRequestId() throws Exception {
+        chaos.setErrorRate(1.0);
+        mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .header("X-Request-ID", "req-500"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.detail").value("internal error"))
+                .andExpect(jsonPath("$.request_id").value("req-500"));
+    }
+
+    @Test
+    void unmatchedPathsAreNotLoggedVerbatim() throws Exception {
+        try (LogCapture logs = new LogCapture()) {
+            mvc.perform(get("/Operator-note-the-agreed-fix-is-scale-postgres-5")).andExpect(status().isNotFound());
+            assertThat(logs.valueOf("request", "path")).isEqualTo("unmatched");
+            mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                    .andExpect(status().isCreated());
+            assertThat(logs.valueOf("request", "path")).isEqualTo("/payments");
+        }
     }
 }

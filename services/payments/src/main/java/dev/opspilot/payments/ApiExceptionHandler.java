@@ -3,9 +3,11 @@ package dev.opspilot.payments;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -61,14 +63,30 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return detail(HttpStatus.UNPROCESSABLE_ENTITY, "invalid request body");
     }
 
+    /**
+     * Spring's own errors (404, 405, 415, ...): the generic reason phrase, never the
+     * exception text, which can carry the raw request path or internal details.
+     */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             Exception ex, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        return ResponseEntity.status(status).headers(headers)
-                .body(Map.of("detail", String.valueOf(ex.getMessage())));
+        HttpStatus known = HttpStatus.resolve(status.value());
+        String reason = known != null ? known.getReasonPhrase().toLowerCase(Locale.ROOT) : "error";
+        return ResponseEntity.status(status).headers(headers).body(body(reason));
     }
 
     private static ResponseEntity<Object> detail(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(Map.of("detail", message));
+        return ResponseEntity.status(status).body(body(message));
+    }
+
+    /** {"detail": message, "request_id": id}: the id lets a client's report be found in the logs. */
+    private static Map<String, Object> body(String message) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("detail", message);
+        String id = MDC.get(RequestIdFilter.MDC_KEY);
+        if (id != null) {
+            out.put("request_id", id);
+        }
+        return out;
     }
 }

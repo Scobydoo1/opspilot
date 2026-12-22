@@ -34,16 +34,21 @@ public class AccessLogAndMetricsFilter extends OncePerRequestFilter {
         } finally {
             double seconds = (System.nanoTime() - start) / 1e9;
             Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
-            String path = pattern != null ? pattern.toString() : request.getRequestURI();
+            // "/**" is the static-resource fallback that answers 404 for every unknown URL
+            boolean matched = pattern != null && !"/**".equals(pattern.toString());
             boolean scrape = "/metrics".equals(request.getRequestURI());
             int status = response.getStatus();
             if (!scrape) {
                 // Unmatched routes (404) share one label so random URLs cannot blow up cardinality.
-                metrics.recordRequest(request.getMethod(), pattern != null ? path : "unmatched", status, seconds);
+                metrics.recordRequest(request.getMethod(), matched ? pattern.toString() : "unmatched", status, seconds);
             }
+            // Only matched routes log their path (cut to 200 chars): an unmatched URL is
+            // whatever a client typed, an easy way to plant text in the logs the agent reads.
+            String uri = request.getRequestURI();
+            String logged = matched ? uri.substring(0, Math.min(200, uri.length())) : "unmatched";  // same word as gateway and orders
             log.atInfo()
                     .addKeyValue("method", request.getMethod())
-                    .addKeyValue("path", request.getRequestURI())
+                    .addKeyValue("path", logged)
                     .addKeyValue("status", status)
                     .addKeyValue("duration_ms", Math.round(seconds * 1e6) / 1000.0)
                     .log("request");
