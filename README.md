@@ -2,7 +2,7 @@
 
 An AI agent that diagnoses incidents in a small Kubernetes microservices system, proposes a fix, and acts only after a human approves it. It talks to the cluster through an MCP server and is measured on 30 seeded incidents.
 
-**Demo:** https://scobydoo1.github.io/opspilot/ replays a real run from the kind cluster (INC-02, 22 Dec 2026, `claude-haiku-5-5`) and waits for you to approve the rollback. It is a recording, built by `site/build_data.py` from the agent's session log and Prometheus; nothing runs behind it.
+**Demo:** https://scobydoo1.github.io/opspilot/ replays a real run from the kind cluster (INC-02, 22 Dec 2026, `claude-haiku-5-5`) and waits for you to approve the rollback. It is a recording, built by `site/build_data.py` from the agent's session log and Prometheus; nothing runs behind it. To run it live on your own cluster and answer the approval yourself: `python scripts/demo.py`, step by step in [docs/demo.md](docs/demo.md).
 
 ![Architecture](docs/architecture.png)
 
@@ -58,6 +58,8 @@ make port-forward     # in a second terminal
 make demo             # inject INC-02, wait for the alert, diagnose, approve the rollback
 make eval             # 30 incidents x 3 runs, no actions executed
 ```
+
+On Windows without make, `.venv\Scripts\python scripts\demo.py` does the port-forwards and the demo in one command.
 
 `make help` lists every target. `make chaos ID=INC-07` / `make restore ID=INC-07` inject and undo one incident.
 
@@ -204,6 +206,8 @@ Load test (k6): p95 28 ms, 20.0 req/s, failed 0.00% (source: `evals/results/2026
 | `evals/` | runner, grader, report, CV line, manual baseline |
 | `simcluster/` | simulated cluster used by tests and offline runs |
 | `loadtest/` | k6 script |
+| `scripts/demo.py` | one-command live demo |
+| `site/` | the public demo page (a recorded run) |
 | `tests/` | pytest suite for chaos, MCP tools, agent, grader and eval pipeline |
 
 ## Known limits
@@ -232,4 +236,4 @@ Load test (k6): p95 28 ms, 20.0 req/s, failed 0.00% (source: `evals/results/2026
 
 ## Next steps
 
-Run the `k8s` eval again with the gateway fix and three runs per incident, try a larger model on the confusions above, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. In CI, pin Actions by commit SHA (they are referenced by tag today; Dependabot, configured in `.github/dependabot.yml`, would then keep the SHAs current).
+Run the `k8s` eval again with the gateway fix and three runs per incident, try a larger model on the confusions above, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. Build and scan the service images on pull requests too; today that happens only on pushes to main.

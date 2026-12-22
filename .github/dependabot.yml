@@ -1,5 +1,5 @@
 # Weekly update PRs for every dependency source in the repo. Actions are
-# referenced by tag (not SHA-pinned yet; see README "Next steps").
+# pinned to commit SHAs (tests/test_supply_chain.py); Dependabot updates the SHA and its version comment.
 version: 2
 updates:
   - package-ecosystem: pip          # pyproject.toml / requirements-dev.txt (agent, MCP server, tooling)

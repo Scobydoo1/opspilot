@@ -263,6 +263,8 @@ kubectl config set-credentials opspilot-agent --token="$token" >/dev/null; unset
 kubectl config set-context opspilot-agent --cluster="$cluster" --user=opspilot-agent --namespace=opspilot
 ```
 
+The live demo in one command, port-forwards included: `.venv/Scripts/python scripts/demo.py` ([demo.md](demo.md)).
+
 `make agent` is not needed for the eval, which polls Alertmanager. To let Alertmanager push to the agent under Docker Desktop, see the `host.docker.internal` note in 4.4.
 
 ## 5. Docker Compose without Kubernetes
