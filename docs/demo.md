@@ -21,7 +21,7 @@ On Linux, macOS or WSL2: `.venv/bin/python scripts/demo.py`.
 | 1. Healthy | `gateway 5xx 0%`, no alerts | Three services and PostgreSQL on Kubernetes, with Prometheus, Loki and Tempo. |
 | 2. Break it | `injecting INC-02` | This deploys a version of orders with a bug, as a bad release would. |
 | 3. Alert (2-3 min) | `alert fired after ... s`, 5xx climbs to about 87% | The rule waits before it fires, so a short spike wakes nobody. While waiting, show the architecture picture or Grafana. |
-| 4. Diagnosis (10-20 s) | cause, evidence lines, proposed rollback | The model only had read-only tools. Each evidence line comes from Prometheus, Loki or the rollout history. |
+| 4. Diagnosis (10-30 s) | cause, evidence lines, proposed rollback | The model only had read-only tools. Each evidence line comes from Prometheus, Loki or the rollout history. |
 | 5. Your decision | `Approve rollback(...)? [y/N]` | Nothing has changed yet. The tool refuses to run without a signed, single-use token, and only my `y` creates one. |
 | 6. Recovery (1-3 min) | 5xx falls to 0%, alerts clear | The error rate is measured by Prometheus, not claimed by the agent. |
 
