@@ -30,8 +30,9 @@ The script always restores the incident at the end, also if you answer `N` or pr
 ## Good variations
 
 - Answer `N` first: the errors stay, which shows that the agent cannot act alone.
-- `scripts\demo.py --incident INC-12`: two faults at once (bad orders release, slow payments). The agent should name both and ask for two approvals.
-- `scripts\demo.py --incident INC-08`: a deleted Secret. The agent should hand over to a human and propose nothing.
+- `scripts\demo.py --incident INC-08`: a deleted Secret. The agent hands over to a human and proposes nothing: it knows what it must not touch.
+- `scripts\demo.py --incident INC-06`: payments becomes slow, nothing fails. The agent has to find the slow service behind the slow gateway. The alert takes about 4 minutes.
+- Not INC-12 (two faults at once) as a success story: in the last cluster eval the agent found only one of the two. It is a good example of a known limit.
 - `scripts\demo.py --list` prints all 30.
 
 Grafana is at http://localhost:3000 while the script runs (dashboards gateway, orders, payments; see [the observability README](../deploy/observability/README.md) for the login).
