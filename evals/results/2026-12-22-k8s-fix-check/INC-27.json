@@ -1,6 +1,6 @@
 {
  "incident": "INC-27",
- "fix_worked": "0 of 1 trials",
+ "fix_worked": "0 of 3 trials",
  "trials": [
   {
    "backend": "k8s",
@@ -121,6 +121,317 @@
      "db_errors_per_s": {
       "payments": 0.0,
       "orders": 16.422
+     }
+    }
+   ],
+   "restored": true
+  },
+  {
+   "backend": "k8s",
+   "checked_at": "2026-12-22T23:27:44.693243+00:00",
+   "git_sha": "bbf1bf85d8a8dab17dbd9937dc218fde84bed960",
+   "git_dirty": false,
+   "incident": "INC-27",
+   "answer_key_fix": "scale payments (replicas <= 2)",
+   "fix": [
+    "kubectl scale deployment/payments --replicas=1"
+   ],
+   "fix_works": false,
+   "healthy_after_s": null,
+   "watched_s": 240,
+   "before_fix": {
+    "ratio_5xx": {
+     "gateway": 0.996,
+     "payments": 0.667,
+     "orders": 0.989
+    },
+    "db_errors_per_s": {
+     "payments": 0.222,
+     "orders": 10.067
+    },
+    "db_connections": {
+     "orders": 4
+    }
+   },
+   "after_fix": [
+    {
+     "s": 30,
+     "ratio_5xx": {
+      "gateway": 0.995,
+      "payments": 0.692,
+      "orders": 0.988
+     },
+     "db_errors_per_s": {
+      "payments": 0.2,
+      "orders": 10.167
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    },
+    {
+     "s": 61,
+     "ratio_5xx": {
+      "gateway": 0.995,
+      "payments": 0.692,
+      "orders": 0.99
+     },
+     "db_errors_per_s": {
+      "payments": 0.2,
+      "orders": 9.867
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    },
+    {
+     "s": 91,
+     "ratio_5xx": {
+      "gateway": 0.996,
+      "payments": 0.692,
+      "orders": 0.99
+     },
+     "db_errors_per_s": {
+      "payments": 0.2,
+      "orders": 9.711
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    },
+    {
+     "s": 122,
+     "ratio_5xx": {
+      "gateway": 0.996,
+      "payments": 0.692,
+      "orders": 0.989
+     },
+     "db_errors_per_s": {
+      "payments": 0.2,
+      "orders": 9.333
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    },
+    {
+     "s": 153,
+     "ratio_5xx": {
+      "gateway": 0.996,
+      "payments": 0.692,
+      "orders": 0.989
+     },
+     "db_errors_per_s": {
+      "payments": 0.2,
+      "orders": 9.467
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    },
+    {
+     "s": 183,
+     "ratio_5xx": {
+      "gateway": 0.996,
+      "payments": 0.692,
+      "orders": 0.989
+     },
+     "db_errors_per_s": {
+      "payments": 0.2,
+      "orders": 9.467
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    },
+    {
+     "s": 214,
+     "ratio_5xx": {
+      "gateway": 0.996,
+      "payments": 0.714,
+      "orders": 0.99
+     },
+     "db_errors_per_s": {
+      "payments": 0.222,
+      "orders": 9.6
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    },
+    {
+     "s": 244,
+     "ratio_5xx": {
+      "gateway": 0.996,
+      "payments": 0.714,
+      "orders": 0.991
+     },
+     "db_errors_per_s": {
+      "payments": 0.222,
+      "orders": 9.689
+     },
+     "db_connections": {
+      "orders": 4
+     }
+    }
+   ],
+   "restored": true
+  },
+  {
+   "backend": "k8s",
+   "checked_at": "2026-12-22T23:35:36.058959+00:00",
+   "git_sha": "bbf1bf85d8a8dab17dbd9937dc218fde84bed960",
+   "git_dirty": false,
+   "incident": "INC-27",
+   "answer_key_fix": "scale payments (replicas <= 2)",
+   "fix": [
+    "kubectl scale deployment/payments --replicas=1"
+   ],
+   "fix_works": false,
+   "healthy_after_s": null,
+   "watched_s": 240,
+   "before_fix": {
+    "ratio_5xx": {
+     "gateway": 0.659,
+     "payments": 0.0,
+     "orders": 0.656
+    },
+    "db_errors_per_s": {
+     "payments": 0.0,
+     "orders": 21.244
+    },
+    "db_connections": {
+     "orders": 3,
+     "payments": 1
+    }
+   },
+   "after_fix": [
+    {
+     "s": 30,
+     "ratio_5xx": {
+      "gateway": 0.66,
+      "payments": 0.0,
+      "orders": 0.657
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.267
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
+     }
+    },
+    {
+     "s": 61,
+     "ratio_5xx": {
+      "gateway": 0.661,
+      "payments": 0.0,
+      "orders": 0.658
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.333
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
+     }
+    },
+    {
+     "s": 91,
+     "ratio_5xx": {
+      "gateway": 0.661,
+      "payments": 0.0,
+      "orders": 0.658
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.311
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
+     }
+    },
+    {
+     "s": 122,
+     "ratio_5xx": {
+      "gateway": 0.66,
+      "payments": 0.0,
+      "orders": 0.658
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.311
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
+     }
+    },
+    {
+     "s": 152,
+     "ratio_5xx": {
+      "gateway": 0.66,
+      "payments": 0.0,
+      "orders": 0.658
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.333
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
+     }
+    },
+    {
+     "s": 183,
+     "ratio_5xx": {
+      "gateway": 0.66,
+      "payments": 0.0,
+      "orders": 0.658
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.311
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
+     }
+    },
+    {
+     "s": 213,
+     "ratio_5xx": {
+      "gateway": 0.661,
+      "payments": 0.0,
+      "orders": 0.658
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.333
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
+     }
+    },
+    {
+     "s": 244,
+     "ratio_5xx": {
+      "gateway": 0.66,
+      "payments": 0.0,
+      "orders": 0.658
+     },
+     "db_errors_per_s": {
+      "payments": 0.0,
+      "orders": 21.333
+     },
+     "db_connections": {
+      "orders": 3,
+      "payments": 1
      }
     }
    ],

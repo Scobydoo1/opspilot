@@ -248,7 +248,7 @@ pf observability kube-prometheus-stack-grafana 3000:80 & pf observability loki 3
 pf observability tempo 3200:3100 & pf opspilot gateway 8000:8000 & wait
 ```
 
-Then the eval (`make eval`; one run per incident with Haiku took 3 h 10 min and cost $0.08, see `evals/results/2026-12-22-k8s-claude-haiku-5-5/summary.md`):
+Then the eval (`make eval`; one run per incident with Haiku took 3 h and cost $0.09, see `evals/results/2026-12-22-k8s-claude-haiku-5-5-2/summary.md`):
 
 ```bash
 .venv/Scripts/python -m evals.run_eval --backend k8s --runs 1 --model claude-haiku-5-5

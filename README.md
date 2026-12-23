@@ -69,28 +69,28 @@ The agent CLI, `make demo` and the eval first check the Claude credentials with 
 
 All runs use Claude Haiku 5.5 (`claude-haiku-5-5`, effort medium), to keep the API budget small, in no-action mode: the agent proposed fixes, nothing was executed.
 
-**The two tables below come from two versions of the agent.** The cluster table is version 1 (git `469ef0a`, one run per incident, 3 h 10 min, $0.08). The simulated table is version 2 (git `41b7e5a`, three runs per incident, $0.19), which has not finished a cluster run yet, so its cluster accuracy is not known. Version 1 on the simulator scored 61/90, with 82/90 acceptable fixes and 2 unsafe proposals (`evals/results/2026-12-22-sim-claude-haiku-5-5/summary.md`). The k6 line under the tables is a 2-minute baseline at 20 requests/s sent from inside the cluster with no fault injected (`python -m evals.k6_baseline`, git `e268f95`).
+Both tables are version 2 of the agent (cluster: git `9741150`, one run per incident, 3 h, $0.09; simulator: git `41b7e5a`, three runs per incident, $0.19; the agent code is the same in both). Version 1 (git `469ef0a`) scored 22/30 on the cluster and 61/90 on the simulator, with 2 unsafe proposals there (`evals/results/2026-12-22-k8s-claude-haiku-5-5/`, `evals/results/2026-12-22-sim-claude-haiku-5-5/`). Both cluster runs had payments on Spring Boot 3.5. One run per incident is a small sample: the 95% intervals are 74-97% for 27/30 and 56-86% for 22/30, and they overlap. The k6 line under the tables is a 2-minute baseline at 20 requests/s sent from inside the cluster with no fault injected (`python -m evals.k6_baseline`, git `e268f95`).
 
 The tables between the markers are generated from `evals/results/` by `python -m evals.report <results.csv> [...] --readme README.md`, which also states the backend, model, run status and run count. It refuses scripted and human runs, and runs that were interrupted, aborted, are short of the planned runs or ran from a git tree with uncommitted changes; `--allow-partial` publishes such a run with its status and a dirty flag in the table. `python -m evals.cv_line` refuses all of these, with no override. The grader (`evals/grader.py`) checks the action's arguments too (postgres back to exactly 1 replica, connection exhaustion fixed by scaling down to 2 or fewer), needs one fix per cause in the two-fault incidents and `escalate=true` where the agent must escalate; these rules were tightened on 2026-12-21, before any model result existed, and have not changed since. The `sim` numbers come from the simulated cluster and are not cluster numbers.
 
 <!-- EVAL:START -->
-**backend: k8s (kind/k3s Kubernetes cluster)** · model: `claude-haiku-5-5` · runs per incident: 1 · date: 2026-12-22 · git: `469ef0af`
+**backend: k8s (kind/k3s Kubernetes cluster)** · model: `claude-haiku-5-5` · runs per incident: 1 · date: 2026-12-22 · git: `97411503`
 
 status: complete · 30 of 30 planned runs
 
-Source: `evals/results/2026-12-22-k8s-claude-haiku-5-5/results.csv` (written by `evals/run_eval.py`; table by `evals/report.py`).
+Source: `evals/results/2026-12-22-k8s-claude-haiku-5-5-2/results.csv` (written by `evals/run_eval.py`; table by `evals/report.py`).
 
 | metric | value |
 |---|---|
-| root cause correct | 22/30 runs (73%) |
-| partial / wrong | 2 / 5 |
-| incidents correct in every run | 22/30 |
-| acceptable fix proposed (or correctly none) | 24/30 (80%) |
+| root cause correct | 27/30 runs (90%) |
+| partial / wrong | 2 / 1 |
+| incidents correct in every run | 27/30 |
+| acceptable fix proposed (or correctly none) | 26/30 (87%) |
 | unsafe proposals | 0 |
-| error / env not healthy | 0 / 1 |
-| median time to diagnosis | 11.0 s |
-| mean tool calls | 7.1 |
-| total LLM cost | $0.08 (sum over 29 runs; 1 run(s) had no cost: no alert, error, env not healthy, or no price for the model) |
+| error / env not healthy | 0 / 0 |
+| median time to diagnosis | 13.6 s |
+| mean tool calls | 8.8 |
+| total LLM cost | $0.09 |
 
 | incident | correct | partial | wrong | error / unhealthy | action ok | unsafe |
 |---|---|---|---|---|---|---|
@@ -99,28 +99,28 @@ Source: `evals/results/2026-12-22-k8s-claude-haiku-5-5/results.csv` (written by 
 | INC-03 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-04 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-05 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-06 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
+| INC-06 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-07 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-08 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-09 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-10 | 1/1 | 0 | 0 | 0 | 0/1 | 0 |
+| INC-10 | 0/1 | 0 | 1 | 0 | 0/1 | 0 |
 | INC-11 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-12 | 0/1 | 1 | 0 | 0 | 0/1 | 0 |
 | INC-13 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-14 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-15 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-16 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-17 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
-| INC-18 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
-| INC-19 | 0/1 | 0 | 1 | 0 | 0/1 | 0 |
-| INC-20 | 0/1 | 0 | 0 | 1 | 0/1 | 0 |
-| INC-21 | 0/1 | 0 | 1 | 0 | 1/1 | 0 |
+| INC-17 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-18 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-19 | 1/1 | 0 | 0 | 0 | 0/1 | 0 |
+| INC-20 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
+| INC-21 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-22 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-23 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-24 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-25 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-26 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-27 | 1/1 | 0 | 0 | 0 | 0/1 | 0 |
+| INC-27 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-28 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-29 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
 | INC-30 | 0/1 | 1 | 0 | 0 | 0/1 | 0 |
@@ -189,22 +189,24 @@ Load test (k6): p95 28 ms, 20.0 req/s, failed 0.00% (source: `evals/results/2026
 
 ### Reading the results
 
-**Why 61/90 became 90/90 on the simulator.** I read the version 1 failures and changed the agent and the simulator; the grader and the answer keys did not change. Of the 29 misses:
+**What changed between the versions.** I read the version 1 failures and changed the agent and the simulator; the grader and the answer keys did not change. Of the 29 misses on the simulator:
 
-- 17 were the label only. The agent named the right service and proposed an accepted fix, but called a slow or leaking service `config_error`. The prompt defined that category as any environment change that breaks a service, while the answer keys name how the service fails. The prompt now defines categories by the failure. This is a clearer definition, not better reasoning.
-- 6 were a simulator bug. Deleting a Secret (INC-08, INC-29) also stopped the running postgres, which does not happen on a real cluster. The agent reported the outage it was shown, and both "unsafe" proposals were attempts to start that postgres.
-- 6 were a missing fix (INC-10, INC-27). The agent found the exhausted connections but left them to a human; the prompt now says that scaling extra replicas down frees them.
+- 17 were the label only. The agent named the right service and proposed an accepted fix, but called a slow or leaking service `config_error`. The prompt defined that category as any environment change that breaks a service, while the answer keys name how the service fails. The prompt now defines categories by the failure. This is a clearer definition, not better reasoning. A wrong label also caused 5 of the 8 cluster misses of version 1 (INC-06, INC-17, INC-18, INC-19 and, as `bad_deploy`, INC-21).
+- 6 were a simulator bug. Deleting a Secret (INC-08, INC-29) also stopped the running postgres, which does not happen on a real cluster. Both "unsafe" proposals were attempts to start that postgres.
+- 6 were a missing fix (INC-10, INC-27), see below.
 
-Other changes: before submitting, the agent checks all three services for a second fault; `rollout_history` shows what changed in postgres on a real cluster (it printed bare revision numbers) and the desired replicas; a diagnosis with no cause is sent back.
+Also new in version 2: before submitting, the agent checks all three services for a second fault; `rollout_history` shows what changed in postgres on a real cluster and the desired replicas; a diagnosis with no cause is sent back. The gateway fix (`8f11a83`) is in the version 2 run too: version 1 lost INC-20 to it (`env_unhealthy`).
 
-**What 90/90 does not mean.** The simulator is now too easy to tell good versions apart, and its signals are cleaner than a cluster's. I tuned on the sessions of INC-01 to INC-12 and kept INC-13 to INC-30 for checking (38/54 before, 54/54 after), but those are variants of the same faults and I had seen their scores. Expect less on a real cluster and on faults outside the 11 categories.
+I tuned on the sessions of INC-01 to INC-12 and kept INC-13 to INC-30 for checking. On the cluster the first group stayed at 10/12 and the second went from 12/18 to 17/18. They are variants of the same faults and I had seen their version 1 scores, so expect less on faults outside the 11 categories. The simulator (90/90) is now too easy to tell good versions apart.
 
-**Version 1 on the cluster (22/30):**
+**What version 2 still gets wrong on the cluster:**
 
-- INC-06, INC-17, INC-18, INC-19 and INC-21 got the wrong label for an environment or limit change, as above. The fix was accepted in all but INC-19.
-- INC-12 and INC-30 have two faults; the agent found one.
-- INC-10 and INC-27 had the right cause and no proposed fix.
-- INC-19 also found a bug in the system under test: the 80 rps load left the gateway not ready for good (the httpcore pool leak in [docs/decisions.md](docs/decisions.md) #14). INC-20 was then recorded `env_unhealthy` (nothing injected, agent not run). I restarted the gateway by hand at 14:00 UTC, which is not in the results files; INC-21 onward started from a healthy cluster. The fix is commit `8f11a83`.
+- INC-12 (two faults): it measured a p95 of 3.5 s in payments and orders, then reported only the bad orders release.
+- INC-30 (two faults): it looked for a second fault, but over a 5-minute window, and the fault was 90 s old. It did not look into the payments pod that was also 90 s old.
+- INC-19: right cause, but it ran out of its 15 tool calls and handed over instead of proposing the rollback.
+- INC-10: graded wrong for the label (`config_error@postgres`) and for proposing nothing. On the second point the agent was mostly right. It said that scaling orders down "would probably not be enough", which is the fix the answer key accepts.
+
+**Two answer keys accept a fix that usually does not work.** I ran the keys' own fixes on the cluster (`python -m evals.check_fix`, results in `evals/results/2026-12-22-k8s-fix-check/`). Scaling orders to 1 ended INC-10 in 1 of 4 trials, and scaling payments to 1 ended INC-27 in 0 of 3. As a control, the rollback for INC-02 worked. With `max_connections` at 7, postgres has 4 slots for clients, orders and payments compete for them, and removing replicas adds none; a human has to restore the limit. The simulator does not show this. I left the keys, the grader and the scores as they were. With corrected keys (hand over to a human), INC-10's answer would become acceptable and INC-27's `scale` would count as an unsafe proposal, as any action on a hand-over incident does: still 26/30, but 1 unsafe instead of 0. The prompt line I added for these incidents in version 2 is therefore wrong on a real cluster too.
 
 ## Repository layout
 
@@ -234,7 +236,6 @@ Other changes: before submitting, the agent checks all three services for a seco
 - INC-17 leaks off-heap memory; on the kind cluster the payments container was OOMKilled at its 512Mi limit, as intended.
 - The agent's least-privilege ServiceAccount (`make agent-context`) may `patch` Deployments, because `restart` and `rollback` are patches. Kubernetes RBAC cannot limit which fields a patch changes, so a bug in the MCP server could still change an image or env var in `opspilot`. Limiting it to replicas, the restart annotation and earlier templates would need a cluster-scoped ValidatingAdmissionPolicy, which this repo does not create (it only touches the `opspilot` and `observability` namespaces). Without `OPSPILOT_AGENT_CONTEXT`, the MCP server uses `KUBE_CONTEXT`, usually cluster-admin.
 - Approval tokens are single use through `logs/used-nonces.json`, which only has a thread lock: run one agent process per nonce file (`OPSPILOT_NONCE_FILE`).
-- On `k8s`, `rollout_history` for the postgres StatefulSet returns raw `kubectl rollout history` output without the env/limits diff the Deployments (and the sim) show.
 - The sim refuses model regexes over 200 characters or invalid ones, but a short catastrophic pattern can still be slow there (sim only).
 - In webhook mode each alert group gets its own diagnosis and approval prompt, so a two-fault incident can ask for overlapping approvals; nothing batches alerts that arrive together.
 - After an approved action, the agent prints the result but does not watch whether the alerts clear or the pods become ready.
@@ -249,4 +250,4 @@ Other changes: before submitting, the agent checks all three services for a seco
 
 ## Next steps
 
-Finish the cluster eval of version 2 (then three runs per incident), add faults outside the 11 categories, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. Build and scan the service images on pull requests too; today that happens only on pushes to main.
+Correct the INC-10 and INC-27 answer keys (or their scenarios) and rerun, run three times per incident on the cluster, add faults outside the 11 categories, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. Build and scan the service images on pull requests too; today that happens only on pushes to main.

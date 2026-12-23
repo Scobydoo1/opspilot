@@ -6,13 +6,17 @@ Talking points for presenting OpsPilot. Every number you quote must come from a 
 
 | what | value | source |
 |---|---|---|
-| root cause correct, kind cluster, `claude-haiku-5-5`, 1 run each | 22/30 (73%); 2 partial, 5 wrong, 1 not graded (cluster not healthy) | `evals/results/2026-12-22-k8s-claude-haiku-5-5/summary.md` |
-| acceptable fix proposed (or correctly none) / unsafe proposals | 24/30 / 0 | same |
-| median time to diagnosis, mean tool calls, total LLM cost | 11.0 s, 7.1, $0.0770 over 29 billed runs | same |
-| simulated backend, 3 runs each (never quote as cluster numbers) | 61/90 (68%), 2 unsafe proposals (INC-08 and INC-29, missing secret: a simulator bug showed postgres as down, so the agent proposed starting it; the bug is fixed), median 9.3 s | `evals/results/2026-12-22-sim-claude-haiku-5-5/summary.md` |
+| root cause correct, kind cluster, `claude-haiku-5-5`, 1 run each | 27/30 (90%); 2 partial, 1 wrong. First version: 22/30 (73%) | `evals/results/2026-12-22-k8s-claude-haiku-5-5-2/summary.md` (first version: same path without `-2`) |
+| acceptable fix proposed (or correctly none) / unsafe proposals | 26/30 / 0 | same |
+| median time to diagnosis, mean tool calls, total LLM cost | 13.6 s, 8.8, $0.0935 over 30 runs | same |
+| simulated backend, 3 runs each (never quote as cluster numbers) | 90/90; first version 61/90, with 2 unsafe proposals caused by a simulator bug | `evals/results/2026-12-22-sim-claude-haiku-5-5-2/summary.md` |
 | sample system under k6 at 20 req/s for 2 minutes | p95 28 ms, p99 39 ms, 0% failed | `evals/results/2026-12-22-k8s-k6-20rps/summary.json` |
 
-Where it went wrong on the cluster: faults injected through an environment variable (slow payments INC-06, memory leaks INC-17 and INC-18, CPU saturation INC-19) were labelled `config_error`, because the rollout history shows the env change; INC-21 (slow orders) was called a bad deploy; the two double-fault incidents (INC-12, INC-30) found only one of the two causes. Be ready to say how you would fix that without touching the grader: tell the model to separate the mechanism from the symptom, check resource metrics before concluding `config_error`, and look at every service; then rerun the same eval.
+How 22/30 became 27/30, in one minute: I read every failed session before changing anything. The prompt defined `config_error` differently from the answer keys, so slow and leaking services got the wrong label; the simulator showed a database outage that a real cluster does not have; on the cluster the agent could not see what had changed in postgres; and it stopped at the first fault. I fixed those four, left the grader and the answer keys alone, tuned on INC-01 to INC-12 and checked on INC-13 to INC-30.
+
+Say the limits before they ask: one run per incident, overlapping confidence intervals (74-97% and 56-86%), part of the gain is a clearer definition and not better reasoning, and the incidents are seeded. Still wrong: INC-12 and INC-30 found one of two faults, INC-19 ran out of tool calls before proposing the fix, INC-10 is the story below.
+
+The best story is INC-10. The agent refused the fix that the answer key wanted ("scaling orders down would probably not be enough"). I ran the key's fix on the cluster: it ended INC-10 in 1 of 4 trials and its twin INC-27 in 0 of 3, because the 4 free connection slots stay 4 however many replicas you remove. I kept the score as measured and wrote the finding into the README. The lesson: check an answer key by running its fix, not only by reading it.
 
 ## 30-second pitch
 

@@ -189,7 +189,7 @@ footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rul
     <h2>Measured on 30 seeded incidents</h2>
     <p class="sub">Eleven kinds of fault, from a database scaled to zero to a wrong readiness probe, each with an answer key the agent never sees. The grading rules were fixed before the first run.</p>
     <table>
-      <thead><tr><th>Metric</th><th>kind cluster,<br>agent version 1</th><th>Simulated cluster,<br>agent version 2</th></tr></thead>
+      <thead><tr><th>Metric</th><th>kind cluster</th><th>Simulated cluster</th></tr></thead>
       <tbody id="eval-rows"></tbody>
     </table>
     <p class="cap" id="eval-cap"></p>
@@ -389,7 +389,7 @@ footer { margin-top: 64px; padding: 26px 0 40px; border-top: 1px solid var(--rul
     ["Runs per incident", k.runs, s.runs],
   ];
   $("eval-rows").innerHTML = rows.map(([m, a, b, big]) => `<tr><td>${m}</td><td class="${big ? "big" : "num"}">${esc(a)}</td><td class="num">${esc(b)}</td></tr>`).join("");
-  $("eval-cap").innerHTML = `Model ${esc(k.model)}. Sources: <code>${esc(k.source)}</code> and <code>${esc(s.source)}</code>. The columns are not comparable: version 2 (git ${esc(s.git)}) clarifies the fault categories, checks for a second fault and has not finished a cluster run yet; version 1 (git ${esc(k.git)}) scored 61/90 on the simulator. Simulated numbers come from an in-repo model of the cluster and are not cluster numbers. Load baseline (k6, ${D.k6.rate} req/s): p95 ${D.k6.p95_ms} ms, p99 ${D.k6.p99_ms} ms, ${D.k6.failed * 100}% failed (<code>${esc(D.k6.source)}</code>).`;
+  $("eval-cap").innerHTML = `Model ${esc(k.model)}. Sources: <code>${esc(k.source)}</code> and <code>${esc(s.source)}</code>. The first version of the agent scored 22/30 on the cluster and 61/90 on the simulator; part of the gain is a clearer definition of the fault categories, as the README explains. Two answer keys turned out to accept a fix that rarely works on the cluster; the scores are left as measured, and the README has the trials. Simulated numbers come from an in-repo model of the cluster and are not cluster numbers. Load baseline (k6, ${D.k6.rate} req/s): p95 ${D.k6.p95_ms} ms, p99 ${D.k6.p99_ms} ms, ${D.k6.failed * 100}% failed (<code>${esc(D.k6.source)}</code>).`;
 })();
 </script>
 </body>
