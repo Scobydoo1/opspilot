@@ -71,7 +71,7 @@ Pick a real one from the history, for example: when payments was slow, the slow-
 
 **Why pin by digest?** A tag can be moved to different content; a digest cannot. Same reason for pinning actions to a commit and for `ADD --checksum` (a wrong checksum fails the build; tested).
 
-**Did you use AI to write it?** Answer honestly: say what you decided (the architecture, the three safety layers, the grading rules, the scope) and how every change was checked (tests first, the real cluster, a security audit, reading the diff). Be able to walk through `agent/loop.py`, `agent/approval.py`, `mcp_server/tokens.py`, `mcp_server/redaction.py` and `evals/grader.py` yourself.
+**Did you use AI to write it?** Answer honestly: yes, most of the code was written with Claude Code, and the commits say so. Then say what you decided (the scope, no action without an approval token, the 15-call budget, 30 incidents with answer keys, no changed grading rules, the model and its budget) and how every change was checked (tests first, the real cluster, a security audit, reading the diff). Be able to walk through `agent/loop.py`, `agent/approval.py`, `mcp_server/tokens.py`, `mcp_server/redaction.py` and `evals/grader.py` yourself.
 
 **What would you do next?** Run it against real traffic and tune alert thresholds, approvals in Slack, more incident types (network policies, node pressure), and comparing models on the same eval.
 
