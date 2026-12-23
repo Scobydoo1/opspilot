@@ -11,7 +11,7 @@ contracts) before changing anything non-trivial.
 
 ## Stack
 - Services: gateway + orders (Python 3.12, FastAPI), payments (Java 21,
-  Spring Boot 3), PostgreSQL
+  Spring Boot 4), PostgreSQL
 - Deploy: Docker, kind (or k3s), Helm, Argo CD, GitHub Actions -> GHCR,
   Terraform for cluster add-ons
 - Observability: Prometheus + Alertmanager, Grafana, Loki + Promtail,

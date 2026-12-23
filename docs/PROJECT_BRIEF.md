@@ -16,7 +16,7 @@ liệu demo nhỏ. Bộ eval 30 sự cố × 3 lần chạy.
 ## Stack & chạy ở đâu
 - Laptop 16 GB RAM (đã kiểm tra: 16,9 GB). Windows 11; cluster chạy trong WSL2
   (kind), không dùng cloud trả phí.
-- FastAPI (Python 3.12) cho gateway + orders, Spring Boot 3 (Java 21) cho
+- FastAPI (Python 3.12) cho gateway + orders, Spring Boot 4 (Java 21) cho
   payments, PostgreSQL 16, Helm, Argo CD, GitHub Actions → GHCR, Terraform.
 - Prometheus + Alertmanager, Grafana, Loki + Promtail, OpenTelemetry → Tempo.
 - Agent Python + MCP SDK + Claude: `claude-haiku-5-5` cho cả demo lẫn eval để

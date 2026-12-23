@@ -34,6 +34,17 @@ def test_tempo_listens_on_the_port_its_service_exposes():
     assert port == TEMPO_SERVICE_PORT
 
 
+def test_prometheus_does_not_offer_the_text_format_it_asks_for_wrongly():
+    """Prometheus 3.1.0 repeats a parameter in its Accept header for PrometheusText1.0.0
+    ("escaping=allow-utf-8;escaping=allow-utf-8"). Spring Framework 7 answers the whole request with 406,
+    so every payments metric disappeared while the pod stayed ready."""
+    chart = (ROOT / "deploy/helm/opspilot/templates/apps.yaml").read_text(encoding="utf-8")
+    monitor = chart.split("kind: ServiceMonitor", 1)[1]
+    protocols = re.search(r"^  scrapeProtocols: \[(.+)\]$", monitor, re.M).group(1).split(", ")
+    assert "PrometheusText1.0.0" not in protocols
+    assert protocols[0] == "OpenMetricsText1.0.0" and "PrometheusText0.0.4" in protocols
+
+
 def test_tempo_collects_garbage_before_it_reaches_its_memory_limit():
     """The chart's 1024 MB Go memory ballast puts off garbage collection until about 2 GiB of heap: with
     a 512Mi limit Tempo was OOMKilled whenever it completed a block (22 times on the kind cluster)."""

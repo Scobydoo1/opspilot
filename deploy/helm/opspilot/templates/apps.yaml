@@ -140,6 +140,9 @@ metadata:
     release: {{ $.Values.serviceMonitor.releaseLabel }}
     {{- include "opspilot.selectorLabels" $name | nindent 4 }}
 spec:
+  # Without PrometheusText1.0.0: Prometheus 3.1.0 repeats a parameter in the Accept header
+  # for it, and Spring Boot 4 (payments) then answers 406 to every scrape.
+  scrapeProtocols: [OpenMetricsText1.0.0, OpenMetricsText0.0.1, PrometheusText0.0.4]
   selector:
     matchLabels:
       {{- include "opspilot.selectorLabels" $name | nindent 6 }}
