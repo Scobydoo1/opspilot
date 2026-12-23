@@ -68,7 +68,7 @@ def connections(env) -> dict:
     return {user: int(n) for user, n in (line.split() for line in out.splitlines() if len(line.split()) == 2)}
 
 
-def check(env, incident: str, watch_s: float = 240, poll_s: float = 30, sleep=time.sleep, clock=time.monotonic) -> dict:
+def check(env, incident: str, watch_s: float = 420, poll_s: float = 30, sleep=time.sleep, clock=time.monotonic) -> dict:
     key, scenario = load_answer_key(incident), load_scenario(incident)
     if not key.get("acceptable_actions"):
         raise ValueError(f"{incident} has no fix to check (agent_should: {key['agent_should']})")
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(prog="evals.check_fix", description=__doc__.splitlines()[0])
     parser.add_argument("incidents", nargs="+")
-    parser.add_argument("--watch", type=float, default=240)
+    parser.add_argument("--watch", type=float, default=420, help="seconds; the latency alert looks back 5 minutes")
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--out-dir", default=str(ROOT / "evals" / "results"))
     args = parser.parse_args(argv)
