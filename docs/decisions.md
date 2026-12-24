@@ -71,7 +71,7 @@ Answer keys (`incidents/*.yaml`) are separate from the chaos steps (`chaos/scena
 
 ## 11. A fixed root-cause taxonomy
 
-Causes are reported as `{category, component}` from `agent/taxonomy.py` (11 categories, 6 components) plus free text. That makes grading exact instead of asking a second model to judge.
+Causes are reported as `{category, component}` (11 categories in `agent/taxonomy.py`, 6 components from `system.yaml`) plus free text. That makes grading exact instead of asking a second model to judge.
 
 ## 12. Tight tool outputs and budgets
 
@@ -90,3 +90,13 @@ The webhook needs a bearer token (`OPSPILOT_WEBHOOK_TOKEN`, compared in constant
 **Context.** On the kind cluster, INC-19 (80 rps against a CPU-starved payments) left the gateway not ready for good: every `/ready` answered `PoolTimeout` with no traffic at all, until the pod was restarted. Reproduced with the gateway image in Docker: with httpcore 1.0.9, the latest release, a call that waits in the pool queue and times out just as the pool opens a new connection for it leaves that connection in the pool, stuck in CONNECTING. It is never used or closed but counts toward the 100 connections, and a minute of overload used them all up.
 
 **Decision.** gateway and orders call downstream through `Downstream` (`gateway_svc/downstream.py`, the same file in `orders_svc`, kept identical by a test). A call takes one of our own slots first, as many as the pool has connections, so httpx never queues; httpx gets no pool timeout; and the call runs shielded, so a caller that is cancelled cannot interrupt it inside httpx. A call that gets no slot in time fails with `httpx.PoolTimeout` without touching the pool. Under the same load in Docker the old image never recovered and the new one answered `/ready` 200 within 5 s of the load ending. If a later httpcore fixes the leak, the wrapper can go.
+
+## 15. One file names the system
+
+**Context.** The namespace, the service names, the postgres limits and the description in the prompt were spread over ten files, so using OpsPilot elsewhere meant editing code, including the code that limits what can be approved.
+
+**Decision.** `system.yaml` holds all of it, and `mcp_server/system.py` checks it strictly: an unknown key, a bad name or a missing part stops the agent with a reason, never with a default. The approval step, the three actions and the 1-5 replica range stay in code, so a config file cannot loosen them. The file is read once per process.
+
+**Check.** The prompt and the tool descriptions are now templates. `tests/fixtures/model_view_sample.json` is everything the model saw before the change; a test compares it with what it sees now, so the published results still describe the agent. A second, made-up system in the tests must leave no trace of the sample's names.
+
+**Cost.** Changing a word in `system.yaml` changes the prompt: that test fails, and the evals have to run again.

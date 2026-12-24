@@ -4,16 +4,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-ALLOWED_TARGETS = ("gateway", "orders", "payments", "postgres")
-WORKLOAD_KIND = {"gateway": "deployment", "orders": "deployment", "payments": "deployment", "postgres": "statefulset"}
-
 
 class Backend(ABC):
     name = "base"
 
     # read-only
     @abstractmethod
-    def get_pods(self, namespace: str = "opspilot") -> str: ...
+    def get_pods(self, namespace: str | None = None) -> str: ...
 
     @abstractmethod
     def describe_pod(self, name: str) -> str: ...

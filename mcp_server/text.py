@@ -7,9 +7,15 @@ import os
 from datetime import datetime, timezone
 
 from mcp_server.redaction import hide_value
+from mcp_server.system import system
 
 DEFAULT_MAX_CHARS = 4000
-ALLOWED_NAMESPACES = ("opspilot", "observability")
+
+
+def namespace_refusal(namespace: str) -> str | None:
+    """Why pods in this namespace may not be read, or None."""
+    allowed = system().read_namespaces
+    return None if namespace in allowed else f"namespace {namespace!r} not allowed ({', '.join(allowed)} only)"
 
 
 def max_chars() -> int:
@@ -104,7 +110,7 @@ def history_table(deployment: str, revisions: list[dict], note: str = "") -> str
 
 def alerts_text(alerts: list[dict]) -> str:
     if not alerts:
-        return "no firing alerts in namespace opspilot"
+        return f"no firing alerts in namespace {system().namespace}"
     lines = [f"{len(alerts)} firing alert(s):"]
     for a in alerts:
         lab = a.get("labels", {})

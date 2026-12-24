@@ -71,6 +71,12 @@ def main(argv: list[str] | None = None) -> int:
     from agent.llm import CredentialsError, api_error_line, is_api_error
     from agent.runner import ensure_approval_key, handle_alert
 
+    from mcp_server.system import config_problem, sample_only
+
+    if problem := sample_only("the simulator") if args.backend == "sim" else config_problem():
+        print(f"[opspilot] {problem}")
+        return 2
+
     ensure_approval_key()
 
     if args.command == "serve":

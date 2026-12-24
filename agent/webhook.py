@@ -27,13 +27,14 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from mcp_server.system import system
+
 MAX_BODY = 256_000          # Alertmanager payloads are a few KB
 MAX_HANDLERS = 16
 MAX_DIAGNOSES_PER_HOUR = 20
 MAX_QUEUE = 20
 REQUEST_TIMEOUT_S = 10
 DEDUPE_S = 600
-NAMESPACE = "opspilot"
 TOKEN_ENV = "OPSPILOT_WEBHOOK_TOKEN"
 TOKEN_HINT = (f"set {TOKEN_ENV} in .env (generate one with: "
               "python -c \"import secrets; print(secrets.token_urlsafe(32))\") and give Alertmanager the same value "
@@ -130,7 +131,7 @@ class AlertQueue:
         if payload.get("status") != "firing":
             return "ignored"
         namespace = (payload.get("commonLabels") or {}).get("namespace")
-        if namespace not in (None, NAMESPACE):
+        if namespace not in (None, system().namespace):
             return "ignored"
         key = str(payload.get("groupKey") or json.dumps(sorted(
             json.dumps(a.get("labels") or {}, sort_keys=True) for a in payload["alerts"])))

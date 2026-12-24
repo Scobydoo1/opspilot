@@ -1,0 +1,21 @@
+# A made-up second system: proves that only this file has to change.
+namespace: shop
+extra_read_namespaces: [monitoring]
+alert_label: {team: shop-oncall}
+
+workloads:
+  web: {kind: deployment}
+  cart: {kind: deployment}
+  redis: {kind: statefulset, single_replica: true}
+
+database: redis
+secrets: [redis-auth]
+
+description: |
+  - `web` (Node.js, port 3000) serves the shop and calls `cart`.
+  - `cart` (Go, port 7070) keeps carts in `redis`.
+  - `redis` is a single-replica StatefulSet with persistence turned on.
+metrics: |
+  http_server_requests_total{service,code}
+  (rate it; 5xx ratio = rate of code=~"5.." / rate of all), http_server_duration_seconds_bucket
+  (histogram_quantile for p95),

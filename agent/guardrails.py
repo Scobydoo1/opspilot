@@ -12,14 +12,13 @@ from __future__ import annotations
 import os
 import re
 
-from agent.taxonomy import ACTION_TARGETS, ACTION_TOOLS
+from agent.taxonomy import ACTION_TOOLS
 from mcp_server import redaction as _redaction
-from mcp_server.text import ALLOWED_NAMESPACES
+from mcp_server.system import system
 from mcp_server.tools.actions import check_limits
 from mcp_server.tools.read_only import READ_ONLY_NAMES
 
 READ_ONLY_TOOLS = tuple(READ_ONLY_NAMES)
-ALLOWED_TARGETS = tuple(ACTION_TARGETS)
 DEFAULT_MAX_TOOL_CALLS = 15
 ACTION_ARGS = {"restart": {"deployment"}, "rollback": {"deployment", "revision"}, "scale": {"deployment", "replicas"}}
 
@@ -84,8 +83,8 @@ def check_tool_call(name: str, args) -> str | None:
     if not isinstance(args, dict):
         return "tool arguments must be a JSON object"
     namespace = args.get("namespace")
-    if namespace is not None and namespace not in ALLOWED_NAMESPACES:
-        return f"namespace '{namespace}' not allowed (only {', '.join(ALLOWED_NAMESPACES)})"
+    if namespace is not None and namespace not in system().read_namespaces:
+        return f"namespace '{namespace}' not allowed (only {', '.join(system().read_namespaces)})"
     return None
 
 

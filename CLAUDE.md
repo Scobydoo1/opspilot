@@ -21,6 +21,8 @@ contracts) before changing anything non-trivial.
 - Eval: pytest + `evals/run_eval.py`, results to `evals/results/<date>/`
 - Backends: `OPSPILOT_BACKEND=k8s` (real cluster) or `sim` (in-repo simulated
   cluster in `simcluster/`, used by tests and offline demos)
+- `system.yaml` names the system the agent looks after (namespace, workloads, limits,
+  prompt texts). Changing its text changes the prompt, so the evals must run again.
 
 ## Rules
 - Work in small steps. Before each step, state the plan and the files you

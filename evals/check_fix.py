@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.dotenv import load_dotenv
+from mcp_server.system import sample_only
 from chaos.executor import WORKLOAD_KIND
 from chaos.scenarios import load_scenario
 from evals.answer_key import fix_text, load_answer_key
@@ -106,6 +107,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--out-dir", default=str(ROOT / "evals" / "results"))
     args = parser.parse_args(argv)
+    if problem := sample_only("the fix check"):
+        print(f"[check-fix] {problem}")
+        return 2
     now = datetime.now(timezone.utc)
     out_dir = Path(args.out_dir) / f"{now:%Y-%m-%d}-k8s-fix-check"
     env, (sha, dirty) = K8sEnv(), git_info()

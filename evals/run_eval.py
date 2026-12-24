@@ -36,7 +36,8 @@ from agent.console import tolerant_output
 from agent.dotenv import load_dotenv
 from agent.guardrails import CallBudget, redact
 from agent.llm import DEFAULT_EVAL_MODEL, AnthropicLLM, CredentialsError, ScriptedLLM
-from agent.loop import PROMPT_PATH
+from agent.loop import load_system_prompt
+from mcp_server.system import sample_only
 from agent.runner import ensure_approval_key, handle_alert
 from agent.tool_client import MCPTools
 from chaos.executor import KubectlExecutor, SimExecutor
@@ -438,6 +439,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
+    if problem := sample_only("the eval"):
+        print(f"[eval] {problem}")
+        return 2
     ids = args.incidents.split(",") if args.incidents else [s.id for s in list_scenarios()]
     scenarios = [load_scenario(i.strip()) for i in ids]
     model = "scripted" if args.scripted else args.model
@@ -462,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
     meta = {"backend": args.backend, "model": model, "effort": args.effort, "runs": args.runs,
             "incidents": [s.id for s in scenarios], "started_at": datetime.now(timezone.utc).isoformat(),
             "status": "running", "git_sha": git_sha, "git_dirty": git_dirty, "transport": transport,
-            "max_tool_calls": CallBudget().max_calls, "prompt_sha256": sha256_of(PROMPT_PATH),
+            "max_tool_calls": CallBudget().max_calls, "prompt_sha256": hashlib.sha256(load_system_prompt().encode("utf-8")).hexdigest(),
             "grader_sha256": sha256_of(ROOT / "evals" / "grader.py"),
             "answer_keys_sha256": sha256_of(*INCIDENT_DIR.glob("INC-*.yaml")),
             "python": platform.python_version(), "versions": dependency_versions(),

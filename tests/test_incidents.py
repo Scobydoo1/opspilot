@@ -1,4 +1,5 @@
-from agent.taxonomy import ACTION_TOOLS, CATEGORIES, COMPONENTS
+from agent.taxonomy import ACTION_TOOLS, CATEGORIES
+from mcp_server.system import SAMPLE_PATH, load
 from chaos.scenarios import list_scenarios
 from evals.answer_key import list_answer_keys, load_answer_key
 
@@ -16,7 +17,7 @@ def test_answer_key_schema():
         assert k["expected_causes"], k["id"]
         for cause in k["expected_causes"]:
             assert cause["category"] in CATEGORIES, k["id"]
-            assert cause["components"] and set(cause["components"]) <= set(COMPONENTS), k["id"]
+            assert cause["components"] and set(cause["components"]) <= set(load(SAMPLE_PATH).components), k["id"]
         assert k["agent_should"] in ("act", "escalate", "none")
         if k["agent_should"] == "act":
             assert k["acceptable_actions"], k["id"]

@@ -11,22 +11,24 @@ import time
 
 import httpx
 
-NAMESPACE = "opspilot"
-# OpsPilot's own rules carry opspilot="true"; kube-prometheus-stack's default rules
-# (KubePodCrashLooping, ...) also fire for pods in the namespace but are left out.
+from mcp_server.system import system
+
+# Only alerts with the label from system.yaml count (the sample's rules carry opspilot="true");
+# kube-prometheus-stack's default rules (KubePodCrashLooping, ...) also fire for pods in the
+# namespace but are left out.
 
 
-def active_alerts(http: httpx.Client, url: str, namespace: str = NAMESPACE) -> list[dict]:
+def active_alerts(http: httpx.Client, url: str) -> list[dict]:
     resp = http.get(f"{url.rstrip('/')}/api/v2/alerts",
                     params={"active": "true", "silenced": "false", "inhibited": "false",
-                            "filter": [f'namespace="{namespace}"', 'opspilot="true"']})
+                            "filter": system().alert_filters})
     resp.raise_for_status()
     return resp.json()
 
 
 def to_payload(alerts: list[dict], group_key: str) -> dict:
     return {"version": "4", "status": "firing", "receiver": "opspilot-agent", "groupKey": group_key,
-            "commonLabels": {"namespace": NAMESPACE}, "truncatedAlerts": 0,
+            "commonLabels": {"namespace": system().namespace}, "truncatedAlerts": 0,
             "alerts": [{"status": "firing", "labels": a.get("labels", {}), "annotations": a.get("annotations", {}),
                         "startsAt": a.get("startsAt"), "fingerprint": a.get("fingerprint")} for a in alerts]}
 

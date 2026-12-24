@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 
 from agent.dotenv import load_dotenv  # noqa: E402
 from chaos.scenarios import list_scenarios, load_scenario  # noqa: E402
+from mcp_server.system import sample_only  # noqa: E402
 
 CONTEXT = "kind-opspilot"
 # local port -> (namespace, service, port of the Service)
@@ -133,6 +134,9 @@ def main(argv: list[str] | None = None) -> int:
 
     os.chdir(ROOT)
     load_dotenv()
+    if problem := sample_only("the demo"):
+        print(f"[demo] {problem}")
+        return 2
     os.environ.setdefault("KUBE_CONTEXT", CONTEXT)
     scenario = load_scenario(args.incident)
 

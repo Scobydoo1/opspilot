@@ -36,7 +36,7 @@ Full instructions, including WSL2, Docker, kind and Claude credentials: [docs/se
 Windows, no Docker (simulated cluster):
 
 ```powershell
-py -3.12 -m venv .venv
+py -3.12 -m venv .venv          # or py -3, if that is a newer Python
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest
 .venv\Scripts\python -m chaos.cli --backend sim reset
@@ -216,6 +216,7 @@ I tuned on the sessions of INC-01 to INC-12 and kept INC-13 to INC-30 for checki
 | `deploy/` | Helm chart, kind config, observability values and dashboards, Argo CD app, Terraform |
 | `chaos/` | `python -m chaos.cli run|restore|list|reset`, 30 scenarios |
 | `incidents/` | answer keys (read only by the eval) |
+| `system.yaml` | the system OpsPilot looks after: names, limits and what the model is told about it |
 | `mcp_server/` | MCP server, read-only tools, approval-gated action tools, `k8s` and `sim` backends |
 | `agent/` | diagnosis loop, guardrails, approval gate, webhook, CLI, system prompt |
 | `evals/` | runner, grader, report, CV line, manual baseline |
@@ -225,8 +226,13 @@ I tuned on the sessions of INC-01 to INC-12 and kept INC-13 to INC-30 for checki
 | `site/` | the public demo page (a recorded run) |
 | `tests/` | pytest suite for chaos, MCP tools, agent, grader and eval pipeline |
 
+## Use it on another system
+
+Copy `system.yaml`, describe your namespace, workloads and alert label in it, and set `OPSPILOT_SYSTEM` to the copy: [docs/adapting.md](docs/adapting.md). For the sample system the model still sees, character for character, what the published evals measured (`tests/test_system_config.py`).
+
 ## Known limits
 
+- OpsPilot has only run against the sample system. Pointing it at another one with `system.yaml` is tested with a made-up second system, not a real one, and the accuracy above does not carry over.
 - The Helm chart and the observability values ran on a kind cluster (Kubernetes v1.37, Docker Desktop on Windows 11, see docs/setup.md 4.6) on 2026-12-22, through the smoke test and the 30-incident eval. Terraform and the Argo CD app have not been run against a cluster yet.
 - The simulated cluster is a model of the system. Its signals are cleaner than a real cluster's.
 - The scripted demo replays fixed replies; it shows the plumbing, not the model.

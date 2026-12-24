@@ -14,8 +14,5 @@ CATEGORIES = (
     "false_alarm",
 )
 
-# What a cause can point at: a workload, the DB secret, or the alerting rules.
-COMPONENTS = ("gateway", "orders", "payments", "postgres", "db-credentials", "alerting")
-
+# What a cause can point at and what an action can target depends on the system: system.yaml.
 ACTION_TOOLS = ("restart", "rollback", "scale")
-ACTION_TARGETS = ("gateway", "orders", "payments", "postgres")

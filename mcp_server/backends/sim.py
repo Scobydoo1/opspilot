@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from mcp_server import text
-from mcp_server.backends.base import ALLOWED_TARGETS, Backend
+from mcp_server.backends.base import Backend
 from mcp_server.backends.sim_query import KNOWN_METRICS, QueryError, eval_logql, eval_promql
+from mcp_server.system import system
 from simcluster import observe
 from simcluster.observe import MIN_OBSERVED_AGE_S
 from simcluster.model import _suffix
@@ -47,9 +48,10 @@ class SimBackend(Backend):
         return self.store.load()
 
     # -- kubernetes ---------------------------------------------------------
-    def get_pods(self, namespace: str = "opspilot") -> str:
-        if namespace not in text.ALLOWED_NAMESPACES:
-            return f"namespace {namespace!r} not allowed (opspilot, observability only)"
+    def get_pods(self, namespace: str | None = None) -> str:
+        namespace = namespace or system().namespace
+        if refusal := text.namespace_refusal(namespace):
+            return refusal
         state = self._state()
         if namespace == "observability":
             return text.pods_table([{"name": n, "ready": r, "status": "Running", "restarts": 0, "age": "2h",
@@ -191,6 +193,6 @@ class SimBackend(Backend):
         return self._act({"op": "rollback", "target": deployment, "revision": int(revision)})
 
     def scale(self, deployment: str, replicas: int) -> str:
-        if deployment not in ALLOWED_TARGETS:
+        if deployment not in system().targets:
             return f"error: {deployment} is not an OpsPilot workload"
         return self._act({"op": "scale", "target": deployment, "replicas": int(replicas)})

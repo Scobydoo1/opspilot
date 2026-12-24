@@ -1,0 +1,48 @@
+# The system OpsPilot looks after: the only file to change for another one.
+#
+# To use OpsPilot on your own Kubernetes system, copy this file, edit the copy and set
+# OPSPILOT_SYSTEM=<path to the copy> in .env. How to: docs/adapting.md.
+# This file describes the sample system, which the chaos scenarios, the simulator and the
+# evals belong to. The published results were measured with exactly these texts.
+
+namespace: opspilot                      # the workloads run here; actions can never leave it
+extra_read_namespaces: [observability]   # get_pods may also look here
+alert_label: {opspilot: "true"}          # only alerts with this label start a diagnosis
+
+# In the order a request passes through them. The tools and the approval gate accept these names
+# only. single_replica: never restarted, rolled back or scaled to anything but 1 (the default for
+# a statefulset, because every extra replica starts with its own empty volume).
+workloads:
+  gateway: {kind: deployment}
+  orders: {kind: deployment}
+  payments: {kind: deployment}
+  postgres: {kind: statefulset, single_replica: true}
+
+database: postgres           # which workload is the database (leave out if it is not one of them)
+secrets: [db-credentials]    # Secrets a diagnosis may name as the cause; their values are never read
+
+# What the model is told about the system. Say who calls whom: that is how it follows a symptom
+# back to its cause.
+description: |
+  - `gateway` (Python/FastAPI, port 8000) receives `POST /orders` and calls `orders`.
+  - `orders` (Python/FastAPI, port 8001) stores the order in Postgres (database `orders`) and calls `payments`.
+  - `payments` (Java/Spring Boot, port 8002) stores the payment in Postgres (database `payments`).
+  - `postgres` is a single-replica StatefulSet (`postgres-0`) with a `max_connections` limit.
+  - Secret `db-credentials` holds the database passwords used by orders, payments and postgres.
+  - A small traffic generator sends a couple of orders per second, so errors and latency show up in metrics even without users.
+  - Each service has `/health` (liveness) and `/ready` (readiness; checks its dependencies) probes, logs JSON lines (`level`, `msg`, `request_id`, `error`) to Loki, exposes Prometheus metrics, and sends traces to Tempo.
+  - Workloads are Deployments with `maxUnavailable: 0`: when a new revision cannot start or never becomes ready, the old pods keep serving and the rollout stays stuck.
+
+# The metrics your services export, as the model reads them in the query_prometheus tool.
+# Kubernetes' own series (restarts, memory, CPU, limits) are added by the tool.
+metrics: |
+  http_requests_total{service,status}
+  (rate it; 5xx ratio = rate of status=~"5.." / rate of all), http_request_duration_seconds_bucket
+  (histogram_quantile for p95), db_connection_errors_total{service},
+
+# Optional: what a log line looks like, as the model reads it in the query_loki tool.
+logs: Service logs are JSON with request_id, level, msg and error fields.
+
+# Optional: advice about fixes that is special to this system.
+fix_notes: |
+  Every replica of orders and payments keeps its own pool of database connections, and each service normally runs one replica. When connections are exhausted, propose scaling a service that runs extra replicas back down to one: that frees connections at once, even if the limit itself was also changed and a human still has to restore it (say so in the summary). You do not need to see who holds each connection.

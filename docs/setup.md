@@ -16,7 +16,7 @@ Install commands below are the official ones at the time of writing. If a page h
 Windows (PowerShell):
 
 ```powershell
-py -3.12 -m venv .venv
+py -3.12 -m venv .venv          # or py -3, if that is a newer Python
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest
 ```

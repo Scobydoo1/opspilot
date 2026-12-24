@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 import httpx
 
 from mcp_server import text
-from mcp_server.backends.base import ALLOWED_TARGETS, WORKLOAD_KIND, Backend
+from mcp_server.backends.base import Backend
+from mcp_server.system import system
 
 _NAME = re.compile(r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
 # Hex only (what Tempo's HTTP API takes); 1-32 digits because Tempo drops leading zeros.
@@ -52,11 +53,11 @@ def most_self_time(spans: list[dict]) -> tuple[dict, float] | None:
 class K8sBackend(Backend):
     name = "k8s"
 
-    def __init__(self, namespace: str = "opspilot", context: str | None = None, runner=subprocess.run,
+    def __init__(self, context: str | None = None, runner=subprocess.run,
                  http: httpx.Client | None = None, prometheus_url: str = "http://localhost:9090",
                  loki_url: str = "http://localhost:3100", tempo_url: str = "http://localhost:3200",
                  alertmanager_url: str = "http://localhost:9093", timeout_s: float = 10.0):
-        self.namespace = namespace
+        self.namespace = system().namespace
         self.context = context
         self.runner = runner
         self.http = http or httpx.Client(timeout=timeout_s)
@@ -72,7 +73,7 @@ class K8sBackend(Backend):
         # OPSPILOT_AGENT_CONTEXT: the least-privilege context of the opspilot-agent ServiceAccount
         # (make agent-context); chaos and the eval harness keep using KUBE_CONTEXT.
         context = env.get("OPSPILOT_AGENT_CONTEXT") or env.get("KUBE_CONTEXT") or None
-        return cls(namespace=env.get("OPSPILOT_NAMESPACE", "opspilot"), context=context,
+        return cls(context=context,
                    prometheus_url=env.get("PROMETHEUS_URL", "http://localhost:9090"),
                    loki_url=env.get("LOKI_URL", "http://localhost:3100"),
                    tempo_url=env.get("TEMPO_URL", "http://localhost:3200"),
@@ -95,9 +96,10 @@ class K8sBackend(Backend):
         return resp.json()
 
     # -- kubernetes ---------------------------------------------------------------
-    def get_pods(self, namespace: str = "opspilot") -> str:
-        if namespace not in text.ALLOWED_NAMESPACES:
-            return f"namespace {namespace!r} not allowed (opspilot, observability only)"
+    def get_pods(self, namespace: str | None = None) -> str:
+        namespace = namespace or self.namespace
+        if refusal := text.namespace_refusal(namespace):
+            return refusal
         raw = self._kubectl("get", "pods", "-o", "json", namespace=namespace)
         if raw.startswith("error:"):
             return raw
@@ -129,9 +131,10 @@ class K8sBackend(Backend):
         return self._kubectl("describe", "pod", name)
 
     def rollout_history(self, deployment: str) -> str:
-        if deployment not in WORKLOAD_KIND:
-            return f"{deployment!r} is not an OpsPilot workload ({', '.join(WORKLOAD_KIND)})"
-        kind = WORKLOAD_KIND[deployment]
+        kinds = system().kinds
+        if deployment not in kinds:
+            return f"{deployment!r} is not an OpsPilot workload ({', '.join(kinds)})"
+        kind = kinds[deployment]
         # a StatefulSet keeps its old templates in ControllerRevisions, a Deployment in ReplicaSets
         raw = self._kubectl("get", "controllerrevisions" if kind == "statefulset" else "rs",
                             "-l", f"app={deployment}", "-o", "json")
@@ -276,7 +279,7 @@ class K8sBackend(Backend):
     def find_slow_traces(self, service: str, min_duration_ms: int = 1000, limit: int = 5) -> str:
         """Tempo search, then one get-trace call per returned trace (at most
         MAX_SLOW_TRACES) to name the span with the most self time, like the sim."""
-        if service not in ALLOWED_TARGETS:
+        if service not in system().targets:
             return f"unknown service {service!r}"
         q = f'{{ resource.service.name = "{service}" && duration > {int(min_duration_ms)}ms }}'
         now = int(time.time())
@@ -309,16 +312,17 @@ class K8sBackend(Backend):
     def get_alerts(self) -> str:
         try:
             alerts = self._get(f"{self.alertmanager_url}/api/v2/alerts", active="true", silenced="false",
-                               inhibited="false", filter=[f'namespace="{self.namespace}"', 'opspilot="true"'])
+                               inhibited="false", filter=system().alert_filters)
         except httpx.HTTPError as exc:
             return self._http_error("alertmanager", self.alertmanager_url, exc)
         return text.alerts_text(alerts)
 
     # -- actions ------------------------------------------------------------------
     def _target(self, deployment: str) -> str:
-        if deployment not in WORKLOAD_KIND:
+        kinds = system().kinds
+        if deployment not in kinds:
             raise ValueError(f"{deployment} is not an OpsPilot workload")
-        return f"{WORKLOAD_KIND[deployment]}/{deployment}"
+        return f"{kinds[deployment]}/{deployment}"
 
     def restart(self, deployment: str) -> str:
         return self._kubectl("rollout", "restart", self._target(deployment)).strip()

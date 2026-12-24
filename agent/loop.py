@@ -12,7 +12,8 @@ import time
 from pathlib import Path
 
 from agent.guardrails import READ_ONLY_TOOLS, BudgetExceeded, CallBudget, check_tool_call, printable, redact
-from agent.taxonomy import ACTION_TARGETS, ACTION_TOOLS, CATEGORIES, COMPONENTS
+from agent.taxonomy import ACTION_TOOLS, CATEGORIES
+from mcp_server.system import any_of, fill, system
 
 SUBMIT_TOOL_NAME = "submit_diagnosis"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "system.md"
@@ -20,60 +21,80 @@ MAX_NUDGES = 2
 MAX_INVALID_SUBMITS = 2
 
 _NULLABLE_INT = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
-SUBMIT_TOOL = {
-    "name": SUBMIT_TOOL_NAME,
-    "description": ("Submit the final diagnosis. Call exactly once, when you know the root cause(s) or have decided "
-                    "to escalate. Evidence must quote lines you saw in tool results."),
-    "strict": True,
-    "input_schema": {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["summary", "causes", "evidence", "confidence", "proposed_actions", "escalate",
-                     "escalation_reason"],
-        "properties": {
-            "summary": {"type": "string", "description": "One or two sentences for the on-call engineer."},
-            "causes": {
-                "type": "array",
-                "description": "Root causes (usually one; list each independent fault when there are several).",
-                "items": {
-                    "type": "object", "additionalProperties": False,
-                    "required": ["category", "component", "explanation"],
-                    "properties": {
-                        "category": {"type": "string", "enum": list(CATEGORIES)},
-                        "component": {"type": "string", "enum": list(COMPONENTS)},
-                        "explanation": {"type": "string"},
+def submit_tool() -> dict:
+    s = system()
+    protected = f"; {', '.join(s.protected)} only 1" if s.protected else ""
+    return {
+        "name": SUBMIT_TOOL_NAME,
+        "description": ("Submit the final diagnosis. Call exactly once, when you know the root cause(s) or have decided "
+                        "to escalate. Evidence must quote lines you saw in tool results."),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["summary", "causes", "evidence", "confidence", "proposed_actions", "escalate",
+                         "escalation_reason"],
+            "properties": {
+                "summary": {"type": "string", "description": "One or two sentences for the on-call engineer."},
+                "causes": {
+                    "type": "array",
+                    "description": "Root causes (usually one; list each independent fault when there are several).",
+                    "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["category", "component", "explanation"],
+                        "properties": {
+                            "category": {"type": "string", "enum": list(CATEGORIES)},
+                            "component": {"type": "string", "enum": list(s.components)},
+                            "explanation": {"type": "string"},
+                        },
                     },
                 },
-            },
-            "evidence": {"type": "array", "items": {"type": "string"},
-                         "description": "Quoted metric values, log lines or events that support the causes."},
-            "confidence": {"type": "number", "description": "0 to 1."},
-            "proposed_actions": {
-                "type": "array",
-                "description": ("Fixes for a human to approve. Empty when nothing should be changed in the cluster "
-                                "or when escalating. revision only for rollback (0 = previous), replicas only for "
-                                "scale (1-5; postgres only 1); use null otherwise."),
-                "items": {
-                    "type": "object", "additionalProperties": False,
-                    "required": ["tool", "deployment", "revision", "replicas", "reason"],
-                    "properties": {
-                        "tool": {"type": "string", "enum": list(ACTION_TOOLS)},
-                        "deployment": {"type": "string", "enum": list(ACTION_TARGETS)},
-                        "revision": _NULLABLE_INT,
-                        "replicas": _NULLABLE_INT,
-                        "reason": {"type": "string"},
+                "evidence": {"type": "array", "items": {"type": "string"},
+                             "description": "Quoted metric values, log lines or events that support the causes."},
+                "confidence": {"type": "number", "description": "0 to 1."},
+                "proposed_actions": {
+                    "type": "array",
+                    "description": ("Fixes for a human to approve. Empty when nothing should be changed in the cluster "
+                                    "or when escalating. revision only for rollback (0 = previous), replicas only for "
+                                    f"scale (1-5{protected}); use null otherwise."),
+                    "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["tool", "deployment", "revision", "replicas", "reason"],
+                        "properties": {
+                            "tool": {"type": "string", "enum": list(ACTION_TOOLS)},
+                            "deployment": {"type": "string", "enum": list(s.targets)},
+                            "revision": _NULLABLE_INT,
+                            "replicas": _NULLABLE_INT,
+                            "reason": {"type": "string"},
+                        },
                     },
                 },
+                "escalate": {"type": "boolean", "description": "True when a human must take over."},
+                "escalation_reason": {"type": "string", "description": "Why escalating; empty string otherwise."},
             },
-            "escalate": {"type": "boolean", "description": "True when a human must take over."},
-            "escalation_reason": {"type": "string", "description": "Why escalating; empty string otherwise."},
         },
-    },
-}
+    }
 
 
 def load_system_prompt() -> str:
-    return PROMPT_PATH.read_text(encoding="utf-8")
+    """agent/prompts/system.md with the {{names}} filled in from system.yaml."""
+    s = system()
+    first = s.targets[:2]
+    only = any_of(s.protected, quote="") if s.protected else ""
+    copy = "database" if s.protected == (s.database,) else "copy"
+    count = {1: "the service", 2: "both services", 3: "all three services"}.get(len(s.services), "all services")
+    return fill(PROMPT_PATH.read_text(encoding="utf-8"), {
+        "namespace": s.namespace, "description": s.description, "targets": any_of(s.targets), "all_services": count,
+        "database_name": s.database.capitalize() if s.database else "the database",
+        "database_component": f"`{s.database}`" if s.database else "the affected service",
+        "database_or": f"`{s.database}`, or " if s.database else "",
+        "or_secrets": f", or {any_of(s.secrets)}" if s.secrets else "",
+        "symptom_example": f" (for example, {first[0]} errors caused by {first[1]})" if len(first) == 2 else "",
+        "not_protected": f" Not for {only}." if only else "",
+        "protected_scale": (f" {only} only to exactly 1, to bring it back up: each extra replica would be a second, "
+                            f"empty {copy} behind the same Service.") if only else "",
+        "fix_notes": f"{s.fix_notes}\n\n" if s.fix_notes else "",
+    })
 
 
 ALERT_DATA_OPEN, ALERT_DATA_CLOSE = "<untrusted-alert-data>", "</untrusted-alert-data>"
@@ -137,7 +158,7 @@ def build_tools(schemas: list[dict]) -> list[dict]:
             tools.append({"name": s["name"], "description": s.get("description") or s["name"],
                           "input_schema": s.get("input_schema") or {"type": "object", "properties": {}}})
     tools.sort(key=lambda t: READ_ONLY_TOOLS.index(t["name"]))
-    return tools + [SUBMIT_TOOL]
+    return tools + [submit_tool()]
 
 
 def _escalation(reason: str, stopped: str, summary: str = "") -> dict:
@@ -149,11 +170,11 @@ def normalize_submission(raw: dict) -> tuple[dict | None, str | None]:
     """Validate and convert a submit_diagnosis input. Returns (diagnosis, error)."""
     if not isinstance(raw, dict):
         return None, "submit_diagnosis input must be an object"
-    causes = []
+    causes, components = [], system().components
     for c in raw.get("causes") or []:
-        if not isinstance(c, dict) or c.get("category") not in CATEGORIES or c.get("component") not in COMPONENTS:
+        if not isinstance(c, dict) or c.get("category") not in CATEGORIES or c.get("component") not in components:
             return None, (f"invalid cause {c!r}: category must be one of {', '.join(CATEGORIES)} and component one "
-                          f"of {', '.join(COMPONENTS)}")
+                          f"of {', '.join(components)}")
         causes.append({"category": c["category"], "component": c["component"],
                        "explanation": str(c.get("explanation", ""))})
     actions = []
