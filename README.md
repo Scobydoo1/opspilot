@@ -233,7 +233,7 @@ Copy `system.yaml`, describe your namespace, workloads and alert label in it, an
 ## Known limits
 
 - OpsPilot has only run against the sample system. Pointing it at another one with `system.yaml` is tested with a made-up second system, not a real one, and the accuracy above does not carry over.
-- The Helm chart and the observability values ran on a kind cluster (Kubernetes v1.37, Docker Desktop on Windows 11, see docs/setup.md 4.6) on 2026-12-22, through the smoke test and the 30-incident eval. Terraform and the Argo CD app have not been run against a cluster yet.
+- The Helm chart and the observability values ran on a kind cluster (Kubernetes v1.37, Docker Desktop on Windows 11, see docs/setup.md 4.6) on 2026-12-22, through the smoke test and the 30-incident eval. Terraform and Argo CD ran on a separate, temporary kind cluster on 2026-12-25: Terraform created the namespaces, secrets, monitoring stack and Argo CD, and a second plan found nothing to change. Argo CD then deployed the app from this repo with the GHCR images, followed a change of commit in both directions, and reported a manual scale without undoing it. No incident and no eval has run on that Argo-managed setup.
 - The simulated cluster is a model of the system. Its signals are cleaner than a real cluster's.
 - The scripted demo replays fixed replies; it shows the plumbing, not the model.
 - payments (JVM) starts slowly with the small CPU limits used on a laptop.

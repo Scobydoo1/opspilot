@@ -19,5 +19,15 @@ terraform apply                      # add -var kube_context=... if needed
 helm upgrade --install opspilot ../helm/opspilot -n opspilot -f ../helm/opspilot/values-dev.yaml
 ```
 
+The namespaces must not exist yet, so do not run it on a cluster that `make up`
+or `make observability` has already set up. To try it next to the main cluster,
+use a temporary one (this is how it was tested, with Argo CD, on 2026-12-25). On
+a 16 GB laptop, stop the main cluster first (`docker stop opspilot-control-plane`):
+
+```bash
+kind create cluster --name opspilot-iac --config ../kind/kind-config.yaml
+terraform apply -var kube_context=kind-opspilot-iac -var enable_argocd=true
+```
+
 State is local and git-ignored; it contains the generated passwords and the
 webhook token, so do not share it.

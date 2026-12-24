@@ -16,8 +16,9 @@ kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/v2
 kubectl -n argocd rollout status deploy/argocd-server
 ```
 
-(Alternatively set `enable_argocd = true` in Terraform, which installs the
-`argo-cd` Helm chart 7.7.11.)
+Or set `enable_argocd = true` in Terraform, which installs the `argo-cd` Helm
+chart 7.7.11 (the same Argo CD version). The Terraform way is the one that was
+tested.
 
 ## Apply the app
 
@@ -33,5 +34,10 @@ UI: `kubectl -n argocd port-forward svc/argocd-server 8443:443`, initial admin
 password: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`.
 
 `selfHeal` is off on purpose: chaos experiments modify live objects and must not
-be reverted mid-incident. Run `argocd app sync opspilot` (or use the UI) to
-return to the Git state after an experiment.
+be reverted mid-incident. Argo CD shows the change as `OutOfSync` and leaves it. To
+return to the Git state after an experiment, use the UI, `argocd app sync
+opspilot`, or, without the CLI:
+
+```bash
+kubectl -n argocd patch application opspilot --type merge -p '{"operation":{"sync":{}}}'
+```
