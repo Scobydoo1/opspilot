@@ -4,4 +4,4 @@
 image:
   registry: ghcr.io/scobydoo1
   pullPolicy: IfNotPresent
-  tag: "6e651c0552a8e46ffa7089136a3da48125a2c274"
+  tag: "ce767d30f41dafb1ffcc37c5fcceca49fc0de344"
