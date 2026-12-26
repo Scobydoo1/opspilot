@@ -738,3 +738,103 @@ def test_dependency_versions_say_when_a_package_is_missing(monkeypatch):
     monkeypatch.setattr(run_eval.importlib.metadata, "version", version)
     assert run_eval.dependency_versions()["mcp"] == "not installed"
     assert run_eval.dependency_versions()["anthropic"] == "1.2.3"
+
+
+# ------------------------------------------------------------------ --resume
+def interrupted_eval(tmp_path, monkeypatch, keep: int):
+    """A 2-incident, 2-run scripted eval that was cut off (computer asleep, process killed) after `keep` runs:
+    meta.json still says running and there is no summary."""
+    d = run(tmp_path, "--runs", "2")
+    lines = (d / "results.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    (d / "results.csv").write_text("".join(lines[:1 + keep]), encoding="utf-8", newline="")
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    for key in ("finished_at", "models_used"):
+        meta.pop(key, None)
+    (d / "meta.json").write_text(json.dumps({**meta, "status": "running"}), encoding="utf-8")
+    (d / "summary.md").unlink()
+    monkeypatch.setattr(run_eval, "agent_changed_since", lambda sha: None)
+    return d
+
+
+def resume(tmp_path, d, *extra):
+    return run_eval.main(["--backend", "sim", "--runs", "2", "--incidents", "INC-02,INC-11", "--scripted", str(SCRIPT),
+                          "--log-dir", str(tmp_path / "logs"), "--resume", str(d), *extra])
+
+
+def test_resume_runs_only_what_is_missing(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    d = interrupted_eval(tmp_path, monkeypatch, keep=3)
+    before = (d / "results.csv").read_text(encoding="utf-8")
+    old = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    capsys.readouterr()
+    assert resume(tmp_path, d) == 0
+    out = capsys.readouterr().out
+    assert "[4/4] INC-11 run 2/2" in out and "[3/4]" not in out
+    assert (d / "results.csv").read_text(encoding="utf-8").startswith(before)  # the finished runs are not touched
+    rows = report.read_rows(d / "results.csv")
+    assert [(r["incident"], r["run"]) for r in rows] == [("INC-02", "1"), ("INC-02", "2"), ("INC-11", "1"), ("INC-11", "2")]
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    assert meta["status"] == "complete" and meta["started_at"] == old["started_at"] and meta["git_sha"] == old["git_sha"]
+    (again,) = meta["resumed"]
+    assert again["after_runs"] == 3 and {"at", "git_sha", "git_dirty"} <= set(again)
+    summary = (d / "summary.md").read_text(encoding="utf-8")
+    assert "status: complete" in summary and "resumed after 3 runs" in summary and "2/4" in summary
+    assert "resumed after 3 runs" in report.render_table(d / "results.csv")
+    assert len(list((tmp_path / "results").iterdir())) == 1  # no second result directory
+
+
+def test_resume_keeps_error_rows_as_they_are(sim_store, approval_key, tmp_path, monkeypatch):
+    """Running a failed run again until it passes would be picking results."""
+    d = interrupted_eval(tmp_path, monkeypatch, keep=3)
+    text = (d / "results.csv").read_text(encoding="utf-8").replace(",correct,", ",error,", 1)
+    (d / "results.csv").write_text(text, encoding="utf-8", newline="")
+    assert resume(tmp_path, d) == 0
+    assert [r["score"] for r in report.read_rows(d / "results.csv")][:2] == ["error", "correct"]
+
+
+@pytest.mark.parametrize("change,word", [
+    ({"prompt_sha256": "0"}, "prompt_sha256"), ({"grader_sha256": "0"}, "grader_sha256"),
+    ({"answer_keys_sha256": "0"}, "answer_keys_sha256"), ({"runs": 3}, "runs"), ({"model": "other"}, "model"),
+    ({"effort": "high"}, "effort"), ({"incidents": ["INC-02"]}, "incidents"), ({"versions": {}}, "versions"),
+    ({"status": "complete"}, "complete"),
+])
+def test_resume_refuses_a_different_eval(sim_store, approval_key, tmp_path, monkeypatch, capsys, change, word):
+    d = interrupted_eval(tmp_path, monkeypatch, keep=1)
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    (d / "meta.json").write_text(json.dumps({**meta, **change}), encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in d.iterdir()}
+    assert resume(tmp_path, d) == 2
+    assert word in capsys.readouterr().out
+    assert {p.name: p.read_bytes() for p in d.iterdir()} == before
+
+
+def test_resume_refuses_when_the_agent_changed(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    d = interrupted_eval(tmp_path, monkeypatch, keep=1)
+    monkeypatch.setattr(run_eval, "agent_changed_since", lambda sha: "agent/loop.py changed since abc")
+    assert resume(tmp_path, d) == 2 and "agent/loop.py" in capsys.readouterr().out
+    assert run_eval.main(["--backend", "sim", "--resume", str(tmp_path / "nothing"), "--scripted", str(SCRIPT)]) == 2
+
+
+def test_resume_refuses_a_row_that_was_cut_off(sim_store, approval_key, tmp_path, monkeypatch, capsys):
+    d = interrupted_eval(tmp_path, monkeypatch, keep=2)
+    text = (d / "results.csv").read_text(encoding="utf-8")
+    (d / "results.csv").write_text(text[:-60], encoding="utf-8", newline="")
+    assert resume(tmp_path, d) == 2 and "cut off" in capsys.readouterr().out
+
+
+def test_agent_changed_since_names_the_files(monkeypatch):
+    def git(stdout, code=0):
+        return lambda argv, **kw: type("R", (), {"returncode": code, "stdout": stdout, "stderr": "fatal: bad object"})()
+    monkeypatch.setattr(run_eval.subprocess, "run", git(""))
+    assert run_eval.agent_changed_since("a" * 40) is None
+    monkeypatch.setattr(run_eval.subprocess, "run", git("agent/loop.py\nsystem.yaml\n"))
+    assert "agent/loop.py, system.yaml" in run_eval.agent_changed_since("a" * 40)
+    monkeypatch.setattr(run_eval.subprocess, "run", git("", code=128))
+    assert "bad object" in run_eval.agent_changed_since("a" * 40)  # cannot tell is not the same as unchanged
+
+
+def test_a_resumed_eval_can_undo_the_incident_the_interruption_left(sim_store, approval_key, tmp_path, monkeypatch):
+    d = interrupted_eval(tmp_path, monkeypatch, keep=3)
+    seen = []
+    monkeypatch.setattr(run_eval, "health_gate", lambda env, previous, args, say: (seen.append(previous.id), (True, ""))[1])
+    assert resume(tmp_path, d) == 0
+    assert seen == ["INC-11"]  # the run that was cut off is the first one missing

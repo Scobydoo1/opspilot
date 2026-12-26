@@ -139,10 +139,16 @@ def completeness_problems(rows: list[dict], meta: dict) -> list[str]:
     return problems
 
 
+def resumed_text(meta: dict) -> str:
+    """Where an eval was cut off and continued (run_eval --resume), e.g. '; resumed after 29 runs (2026-12-26)'."""
+    return "".join(f"; resumed after {r['after_runs']} runs ({r['at'][:10]}, git {r['git_sha'][:8]})"
+                   for r in meta.get("resumed", []))
+
+
 def status_text(rows: list[dict], meta: dict) -> str:
     planned = planned_runs(meta)
     text = (f"status: {meta.get('status', 'unknown (no meta.json)')} · "
-            f"{len(rows)} of {planned if planned is not None else '?'} planned runs")
+            f"{len(rows)} of {planned if planned is not None else '?'} planned runs{resumed_text(meta)}")
     if meta.get("git_dirty"):
         text += " · **git tree dirty (uncommitted changes)**"
     return text

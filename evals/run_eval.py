@@ -14,6 +14,11 @@ score=error and the restore still runs; meta.json and summary.md are written
 even after a crash or Ctrl+C. Before anything is injected, a model run checks
 the Claude credentials with one free call and exits with code 2 if they fail.
 Results go to evals/results/<date>-<backend>-<model>/.
+
+An eval that was cut off (the computer slept, the process was killed) goes on
+with the same arguments plus --resume <that directory>. Finished runs are kept
+as they are, errors included; only the missing ones run. It refuses if the
+agent, the prompt, the grader, the answer keys or the settings have changed.
 """
 
 from __future__ import annotations
@@ -44,7 +49,7 @@ from chaos.executor import KubectlExecutor, SimExecutor
 from chaos.scenarios import list_scenarios, load_scenario
 from evals.answer_key import INCIDENT_DIR, load_answer_key
 from evals.grader import grade
-from evals.report import backend_label, cost_text, pct, rel, summarize
+from evals.report import backend_label, cost_text, pct, rel, resumed_text, summarize
 
 FIELDS = ["incident", "run", "backend", "model", "score", "matched", "action_ok", "unsafe_action", "escalated",
           "stopped", "confidence", "causes", "actions", "tool_calls", "llm_calls", "input_tokens", "output_tokens",
@@ -58,6 +63,11 @@ ABORT_AFTER_UNHEALTHY = 3
 # keeps failing, and every further run would only inject, wait and restore.
 ABORT_AFTER_ERRORS = 3
 ABORTED = ("aborted_unhealthy", "aborted_errors")
+# --resume: meta.json entries that must match, and the paths whose content must not have changed since
+SAME_TO_RESUME = ("backend", "model", "effort", "runs", "incidents", "transport", "max_tool_calls", "prompt_sha256",
+                  "grader_sha256", "answer_keys_sha256", "versions")
+AGENT_PATHS = ("agent", "mcp_server", "chaos", "incidents", "simcluster", "system.yaml", "evals/grader.py",
+               "evals/answer_key.py")
 
 
 def sha256_of(*paths: Path) -> str:
@@ -258,6 +268,39 @@ def dependency_versions() -> dict[str, str]:
     return out
 
 
+def agent_changed_since(sha: str) -> str | None:
+    """Why the code under test is not the one of commit `sha` (uncommitted changes count), or None."""
+    res = subprocess.run(["git", "diff", "--name-only", sha, "--", *AGENT_PATHS], capture_output=True, text=True, cwd=ROOT)
+    if res.returncode != 0:
+        return f"cannot compare the code with {sha[:8]}: {' '.join(res.stderr.split())[:200]}"
+    files = res.stdout.split()
+    return f"changed since {sha[:8]}: {', '.join(files)}" if files else None
+
+
+def load_unfinished(d: Path, meta: dict) -> tuple[dict, list[dict]]:
+    """meta.json and the rows of an eval that was cut off, if `meta` (this start) can go on with it.
+    ValueError says why not."""
+    try:
+        old = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        with open(d / "results.csv", encoding="utf-8", newline="") as fh:
+            reader = csv.DictReader(fh)
+            rows = list(reader)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{d} has no readable meta.json and results.csv ({error_text(exc)})") from exc
+    if old.get("status") == "complete":
+        raise ValueError(f"{d} is already complete")
+    if reader.fieldnames != FIELDS:
+        raise ValueError(f"{d / 'results.csv'} has other columns than this version writes")
+    if any(None in r.values() for r in rows):
+        raise ValueError(f"{d / 'results.csv'} ends in a row that was cut off; delete that row first")
+    if different := [k for k in SAME_TO_RESUME if old.get(k) != meta[k]]:
+        raise ValueError("this is not the same eval: " + "; ".join(
+            f"{k} was {str(old.get(k))[:80]}, now {str(meta[k])[:80]}" for k in different))
+    if problem := agent_changed_since(old["git_sha"]):
+        raise ValueError(problem)
+    return old, rows
+
+
 def models_used(rows: list[dict]) -> list[str]:
     """Models the API says answered (response.model), over all rows."""
     return sorted({m for r in rows for m in str(r.get("models_used") or "").split(";") if m})
@@ -308,7 +351,7 @@ def write_summary(d: Path, rows: list[dict], meta: dict) -> None:
                   f"({s['runs']} of {len(meta['incidents']) * meta['runs']} runs)")
     answered = ", ".join(f"`{m}`" for m in meta.get("models_used") or []) or "none"
     lines = [f"# OpsPilot eval - {meta['started_at'][:10]}", "", warn,
-             f"- status: {status}",
+             f"- status: {status}{resumed_text(meta)}",
              f"- backend: {backend_label(meta['backend'])}", f"- model: `{meta['model']}` (effort {meta['effort']})",
              f"- models that answered (response.model): {answered}",
              f"- incidents: {len(meta['incidents'])}, runs per incident: {meta['runs']}, total runs: {s['runs']}",
@@ -433,6 +476,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scripted", help="scripted LLM file (pipeline tests only; not a model result)")
     parser.add_argument("--transport", choices=["stdio", "inprocess"], help="MCP transport (sim default: inprocess)")
     parser.add_argument("--out-dir", default=str(ROOT / "evals" / "results"))
+    parser.add_argument("--resume", metavar="DIR", help="go on with the unfinished eval in this result directory")
     parser.add_argument("--log-dir", default="logs")
     parser.add_argument("--alert-timeout", type=float, default=480)
     parser.add_argument("--healthy-timeout", type=float, default=600)
@@ -453,18 +497,11 @@ def main(argv: list[str] | None = None) -> int:
     except CredentialsError as exc:
         print(f"[eval] {exc}")
         return 2
-    env = SimEnv() if args.backend == "sim" else K8sEnv()
-    problem = env.reachability_problem() if hasattr(env, "reachability_problem") else None
-    if problem:  # before any inject: the eval could not judge health or see an alert
-        print(f"[eval] {problem}")
-        return 2
     transport = args.transport or ("inprocess" if args.backend == "sim" else "stdio")
-    say = (lambda *a: None) if args.quiet else print
-
-    d = result_dir(Path(args.out_dir), args.backend, model)
     git_sha, git_dirty = git_info()
+    now = datetime.now(timezone.utc).isoformat()
     meta = {"backend": args.backend, "model": model, "effort": args.effort, "runs": args.runs,
-            "incidents": [s.id for s in scenarios], "started_at": datetime.now(timezone.utc).isoformat(),
+            "incidents": [s.id for s in scenarios], "started_at": now,
             "status": "running", "git_sha": git_sha, "git_dirty": git_dirty, "transport": transport,
             "max_tool_calls": CallBudget().max_calls, "prompt_sha256": hashlib.sha256(load_system_prompt().encode("utf-8")).hexdigest(),
             "grader_sha256": sha256_of(ROOT / "evals" / "grader.py"),
@@ -472,18 +509,41 @@ def main(argv: list[str] | None = None) -> int:
             "python": platform.python_version(), "versions": dependency_versions(),
             "argv": sys.argv[1:] if argv is None else argv,
             "models_used": []}
-    write_meta(d, meta)  # a crashed run still says what it was
     rows: list[dict] = []
+    if args.resume:
+        try:
+            old, rows = load_unfinished(Path(args.resume), meta)
+        except ValueError as exc:
+            print(f"[eval] cannot resume: {exc}")
+            return 2
+        again = {"at": now, "after_runs": len(rows), "git_sha": git_sha, "git_dirty": git_dirty}
+        meta = {**{k: v for k, v in old.items() if k not in ("finished_at", "interrupted_during", "aborted_after", "abort_reason")},
+                "status": "running", "git_dirty": bool(old.get("git_dirty") or git_dirty),
+                "resumed": [*old.get("resumed", []), again]}
+    env = SimEnv() if args.backend == "sim" else K8sEnv()
+    problem = env.reachability_problem() if hasattr(env, "reachability_problem") else None
+    if problem:  # before any inject: the eval could not judge health or see an alert
+        print(f"[eval] {problem}")
+        return 2
+    say = (lambda *a: None) if args.quiet else print
+
+    d = Path(args.resume) if args.resume else result_dir(Path(args.out_dir), args.backend, model)
+    write_meta(d, meta)  # a crashed run still says what it was
+    done = {(r["incident"], int(r["run"])) for r in rows}
+    plan = [(i, s, r) for i, (s, r) in enumerate(((s, r) for s in scenarios for r in range(1, args.runs + 1)), 1)
+            if (s.id, r) not in done]
+    total = len(plan) + len(done)
     current = None
-    last_injected, retried = None, False  # the gate re-runs the last injected scenario's restore once
+    # after an interruption the first missing run is the one whose fault may still be in the cluster
+    last_injected, retried = plan[0][1] if args.resume and plan else None, False  # the gate re-runs the last injected scenario's restore once
     unhealthy_streak = error_streak = 0
     try:
-        with env.tools(transport) as tools, open(d / "results.csv", "w", encoding="utf-8", newline="") as fh:
+        with env.tools(transport) as tools, open(d / "results.csv", "a", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=FIELDS)
-            writer.writeheader()
+            if not args.resume:
+                writer.writeheader()
             keys = {s.id: load_answer_key(s.id) for s in scenarios}
-            plan = [(s, r) for s in scenarios for r in range(1, args.runs + 1)]
-            for i, (scenario, run) in enumerate(plan, 1):
+            for i, scenario, run in plan:
                 if unhealthy_streak >= ABORT_AFTER_UNHEALTHY:  # runs are left, but the cluster stays broken
                     meta["status"], meta["aborted_after"] = "aborted_unhealthy", current
                     meta["abort_reason"] = (f"the environment was not healthy before {unhealthy_streak} runs in a "
@@ -500,7 +560,7 @@ def main(argv: list[str] | None = None) -> int:
                 say(f"[eval] {scenario.id} run {run}/{args.runs}: {scenario.title}")
                 row = run_one(env, scenario, run, keys[scenario.id], args, model, tools, llm, say,
                               previous=None if retried else last_injected)
-                print(progress_line(i, len(plan), args.runs, row))  # also with --quiet
+                print(progress_line(i, total, args.runs, row))  # also with --quiet
                 writer.writerow(row)
                 fh.flush()
                 rows.append(row)

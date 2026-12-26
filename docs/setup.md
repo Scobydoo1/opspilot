@@ -254,6 +254,10 @@ Then the eval (`make eval`; one run per incident with Haiku took 3 h and cost $0
 .venv/Scripts/python -m evals.run_eval --backend k8s --runs 1 --model claude-haiku-5-5
 ```
 
+If it is cut off (the computer slept, the terminal was closed), restore the incident it was in
+(`python -m chaos.cli --backend k8s restore INC-..`) and run the same command with `--resume <result directory>`.
+The finished runs are kept, errors included, and only the missing ones run.
+
 The agent's least-privilege context (see 4.4) in Git Bash:
 
 ```bash
