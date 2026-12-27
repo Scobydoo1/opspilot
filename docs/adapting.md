@@ -47,4 +47,4 @@ This has been tested with a second, made-up system (`tests/fixtures/system_shop.
 - The chaos scenarios, the simulator, the evals and `scripts/demo.py`. They inject faults into the sample system and refuse to run with another `OPSPILOT_SYSTEM`.
 - The 11 root-cause categories in `agent/taxonomy.py`. A fault outside them can only be escalated.
 
-To know how accurate the agent is on your system, inject a few faults you know the answer to and compare. The 90% in the README does not carry over.
+To know how accurate the agent is on your system, inject a few faults you know the answer to and compare. The accuracy in the README does not carry over.

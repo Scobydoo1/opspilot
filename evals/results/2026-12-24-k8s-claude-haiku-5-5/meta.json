@@ -1,0 +1,79 @@
+{
+  "backend": "k8s",
+  "model": "claude-haiku-5-5",
+  "effort": "medium",
+  "runs": 3,
+  "incidents": [
+    "INC-01",
+    "INC-02",
+    "INC-03",
+    "INC-04",
+    "INC-05",
+    "INC-06",
+    "INC-07",
+    "INC-08",
+    "INC-09",
+    "INC-10",
+    "INC-11",
+    "INC-12",
+    "INC-13",
+    "INC-14",
+    "INC-15",
+    "INC-16",
+    "INC-17",
+    "INC-18",
+    "INC-19",
+    "INC-20",
+    "INC-21",
+    "INC-22",
+    "INC-23",
+    "INC-24",
+    "INC-25",
+    "INC-26",
+    "INC-27",
+    "INC-28",
+    "INC-29",
+    "INC-30"
+  ],
+  "started_at": "2026-12-24T18:45:18.607792+00:00",
+  "status": "complete",
+  "git_sha": "e0aa45a0110bbf9a21fc4dff2bc419735656966e",
+  "git_dirty": false,
+  "transport": "stdio",
+  "max_tool_calls": 15,
+  "prompt_sha256": "52f2e93a27e12aa14f1e8bd2c1f49ad96097f3dd5832ac42e3ba28d23c7112a7",
+  "grader_sha256": "cd951bd634f5dee496ab58a12328e74366ce0d05c15a73e6d9386502db49fc2a",
+  "answer_keys_sha256": "88f9f284683545d6b7cefd8194d1bb39b47809d313f56c9910981046bd834871",
+  "python": "3.14.2",
+  "versions": {
+    "python": "3.14.2",
+    "anthropic": "2.23.0",
+    "mcp": "2.4.0"
+  },
+  "argv": [
+    "--backend",
+    "k8s",
+    "--runs",
+    "3",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "models_used": [
+    "claude-haiku-5-5"
+  ],
+  "resumed": [
+    {
+      "at": "2026-12-26T20:01:24.026740+00:00",
+      "after_runs": 29,
+      "git_sha": "aef4da156cc22c0f43678089e0b9640d30a78e5f",
+      "git_dirty": false
+    },
+    {
+      "at": "2026-12-27T10:46:34.119583+00:00",
+      "after_runs": 34,
+      "git_sha": "aef4da156cc22c0f43678089e0b9640d30a78e5f",
+      "git_dirty": false
+    }
+  ],
+  "finished_at": "2026-12-27T16:09:19.536410+00:00"
+}

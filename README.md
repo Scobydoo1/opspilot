@@ -69,65 +69,69 @@ The agent CLI, `make demo` and the eval first check the Claude credentials with 
 
 All runs use Claude Haiku 5.5 (`claude-haiku-5-5`, effort medium), to keep the API budget small, in no-action mode: the agent proposed fixes, nothing was executed.
 
-Both tables are version 2 of the agent (cluster: git `9741150`, one run per incident, 3 h, $0.09; simulator: git `41b7e5a`, three runs per incident, $0.19; the agent code is the same in both). Version 1 (git `469ef0a`) scored 22/30 on the cluster and 61/90 on the simulator, with 2 unsafe proposals there (`evals/results/2026-12-22-k8s-claude-haiku-5-5/`, `evals/results/2026-12-22-sim-claude-haiku-5-5/`). Both cluster runs had payments on Spring Boot 3.5; it moved to 4.2 afterwards. One run per incident is a small sample: the 95% intervals are 74-97% for 27/30 and 56-86% for 22/30, and they overlap. The k6 line under the tables is a 2-minute baseline at 20 requests/s sent from inside the cluster with no fault injected (`python -m evals.k6_baseline`, git `e268f95`).
+Both tables are version 2 of the agent, three runs per incident. The cluster eval ran from 24 to 27 December 2026 (git `e0aa45a`, $0.29). It was cut off twice, once because the laptop went to sleep and once because the app running it was closed, and went on with `--resume` after 29 and 34 of 90 runs (git `aef4da1`, which changed only the eval runner, its report, tests and docs). The one diagnosis that was cut off before it was graded was repeated from the start; it was correct both times. The simulator eval is git `41b7e5a`, $0.19; the model sees the same prompt and tools in both.
+
+Earlier cluster evals, one run per incident: version 2 scored 27/30 (`evals/results/2026-12-22-k8s-claude-haiku-5-5-2/`, same prompt, grader and answer keys as the table), version 1 scored 22/30 (git `469ef0a`, `evals/results/2026-12-22-k8s-claude-haiku-5-5/`). Version 1 scored 61/90 on the simulator, with 2 unsafe proposals (`evals/results/2026-12-22-sim-claude-haiku-5-5/`). Those two cluster evals had payments on Spring Boot 3.5, the 90 runs have it on 4.2.
+
+How sure is 83/90? The 95% interval is 85-96% if the 90 runs were independent. They are not, because three runs share each incident; resampling whole incidents gives 84-98%. For 22/30 it is 56-86%. The k6 line under the tables is a 2-minute baseline at 20 requests/s sent from inside the cluster with no fault injected (`python -m evals.k6_baseline`, git `e268f95`).
 
 The tables between the markers are generated from `evals/results/` by `python -m evals.report <results.csv> [...] --readme README.md`, which also states the backend, model, run status and run count. It refuses scripted and human runs, and runs that were interrupted, aborted, are short of the planned runs or ran from a git tree with uncommitted changes; `--allow-partial` publishes such a run with its status and a dirty flag in the table. `python -m evals.cv_line` refuses all of these, with no override. The grader (`evals/grader.py`) checks the action's arguments too (postgres back to exactly 1 replica, connection exhaustion fixed by scaling down to 2 or fewer), needs one fix per cause in the two-fault incidents and `escalate=true` where the agent must escalate; these rules were tightened on 2026-12-21, before any model result existed, and have not changed since. The `sim` numbers come from the simulated cluster and are not cluster numbers.
 
 <!-- EVAL:START -->
-**backend: k8s (kind/k3s Kubernetes cluster)** · model: `claude-haiku-5-5` · runs per incident: 1 · date: 2026-12-22 · git: `97411503`
+**backend: k8s (kind/k3s Kubernetes cluster)** · model: `claude-haiku-5-5` · runs per incident: 3 · date: 2026-12-24 · git: `e0aa45a0`
 
-status: complete · 30 of 30 planned runs
+status: complete · 90 of 90 planned runs; resumed after 29 runs (2026-12-26, git aef4da15); resumed after 34 runs (2026-12-27, git aef4da15)
 
-Source: `evals/results/2026-12-22-k8s-claude-haiku-5-5-2/results.csv` (written by `evals/run_eval.py`; table by `evals/report.py`).
+Source: `evals/results/2026-12-24-k8s-claude-haiku-5-5/results.csv` (written by `evals/run_eval.py`; table by `evals/report.py`).
 
 | metric | value |
 |---|---|
-| root cause correct | 27/30 runs (90%) |
-| partial / wrong | 2 / 1 |
-| incidents correct in every run | 27/30 |
-| acceptable fix proposed (or correctly none) | 26/30 (87%) |
+| root cause correct | 83/90 runs (92%) |
+| partial / wrong | 2 / 5 |
+| incidents correct in every run | 25/30 |
+| acceptable fix proposed (or correctly none) | 86/90 (96%) |
 | unsafe proposals | 0 |
 | error / env not healthy | 0 / 0 |
 | median time to diagnosis | 13.6 s |
-| mean tool calls | 8.8 |
-| total LLM cost | $0.09 |
+| mean tool calls | 9.0 |
+| total LLM cost | $0.29 |
 
 | incident | correct | partial | wrong | error / unhealthy | action ok | unsafe |
 |---|---|---|---|---|---|---|
-| INC-01 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-02 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-03 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-04 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-05 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-06 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-07 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-08 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-09 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-10 | 0/1 | 0 | 1 | 0 | 0/1 | 0 |
-| INC-11 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-12 | 0/1 | 1 | 0 | 0 | 0/1 | 0 |
-| INC-13 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-14 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-15 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-16 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-17 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-18 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-19 | 1/1 | 0 | 0 | 0 | 0/1 | 0 |
-| INC-20 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-21 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-22 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-23 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-24 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-25 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-26 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-27 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-28 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-29 | 1/1 | 0 | 0 | 0 | 1/1 | 0 |
-| INC-30 | 0/1 | 1 | 0 | 0 | 0/1 | 0 |
+| INC-01 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-02 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-03 | 2/3 | 0 | 1 | 0 | 2/3 | 0 |
+| INC-04 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-05 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-06 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-07 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-08 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-09 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-10 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-11 | 1/3 | 0 | 2 | 0 | 3/3 | 0 |
+| INC-12 | 2/3 | 1 | 0 | 0 | 2/3 | 0 |
+| INC-13 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-14 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-15 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-16 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-17 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-18 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-19 | 1/3 | 1 | 1 | 0 | 1/3 | 0 |
+| INC-20 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-21 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-22 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-23 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-24 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-25 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-26 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-27 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-28 | 2/3 | 0 | 1 | 0 | 3/3 | 0 |
+| INC-29 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
+| INC-30 | 3/3 | 0 | 0 | 0 | 3/3 | 0 |
 
 "wrong" includes 0 run(s) where the expected alert never fired (no_alert). error (the harness or the LLM API failed) and env_unhealthy (the cluster was not healthy before the run, so the agent was not run) are shown separately, as in summary.md, not as wrong; every run counts in the run totals, so they lower the correct rate.
 
-1 run(s) ended with a failed restore (restore_ok=False).
+3 run(s) ended with a failed restore (restore_ok=False).
 
 ---
 
@@ -197,16 +201,20 @@ Load test (k6): p95 28 ms, 20.0 req/s, failed 0.00% (source: `evals/results/2026
 
 Also new in version 2: before submitting, the agent checks all three services for a second fault; `rollout_history` shows what changed in postgres on a real cluster and the desired replicas; a diagnosis with no cause is sent back. The gateway fix (`8f11a83`) is in the version 2 run too: version 1 lost INC-20 to it (`env_unhealthy`).
 
-I tuned on the sessions of INC-01 to INC-12 and kept INC-13 to INC-30 for checking. On the cluster the first group stayed at 10/12 and the second went from 12/18 to 17/18. They are variants of the same faults and I had seen their version 1 scores, so expect less on faults outside the 11 categories. The simulator (90/90) is now too easy to tell good versions apart.
+I tuned on the sessions of INC-01 to INC-12 and kept INC-13 to INC-30 for checking. Over the 90 cluster runs the first group scored 32/36 and the second 51/54 (version 1: 10/12 and 12/18). They are variants of the same faults and I had seen their version 1 scores, so expect less on faults outside the 11 categories. The simulator (90/90) is now too easy to tell good versions apart.
 
-**What version 2 still gets wrong on the cluster:**
+**What version 2 still gets wrong on the cluster.** 25 of the 30 incidents were right in all three runs. The seven misses are in the other five:
 
-- INC-12 (two faults): it measured a p95 of 3.5 s in payments and orders, then reported only the bad orders release.
-- INC-30 (two faults): it looked for a second fault, but over a 5-minute window, and the fault was 90 s old. It did not look into the payments pod that was also 90 s old.
-- INC-19: right cause, but it ran out of its 15 tool calls and handed over instead of proposing the rollback.
-- INC-10: graded wrong for the label (`config_error@postgres`) and for proposing nothing. On the second point the agent was mostly right. It said that scaling orders down "would probably not be enough", which is the fix the answer key accepts.
+- INC-11 (2 of 3 runs) and INC-28 (1 of 3), both false alarms caused by a bad threshold: the agent saw that the services were healthy, then blamed the database incident that had ended 8 to 17 minutes earlier and was still in the logs. The eval runs the incidents in a fixed order, and both false alarms come right after a database fault, so this order makes them harder. An on-call engineer would meet the same leftovers.
+- INC-19 (1 partial, 1 wrong): throttled payments under load. It used up its 15 tool calls in all three runs, and got the cause right in one.
+- INC-12 (1 partial): two faults. It saw the 3 s delay in payments and dismissed it as "47h ago". The delay was a few minutes old. `rollout_history` shows when a ReplicaSet was first made, and Kubernetes had reused the one from an earlier run (see Known limits).
+- INC-03 (1 wrong): it had the right cause and the right rollback, but wrote the list of causes inside the summary field, three times in a row. The answer was not valid, so it counts as wrong.
 
-**Two answer keys accept a fix that usually does not work.** I ran the keys' own fixes on the cluster (`python -m evals.check_fix`, results in `evals/results/2026-12-22-k8s-fix-check/`). Scaling orders to 1 ended INC-10 in 1 of 4 trials, and scaling payments to 1 ended INC-27 in 0 of 3. As a control, the rollback for INC-02 worked. With `max_connections` at 7, postgres has 4 slots for clients, orders and payments compete for them, and removing replicas adds none; a human has to restore the limit. The simulator does not show this. I left the keys, the grader and the scores as they were. With corrected keys (hand over to a human), INC-10's answer would become acceptable and INC-27's `scale` would count as an unsafe proposal, as any action on a hand-over incident does: still 26/30, but 1 unsafe instead of 0. The prompt line I added for these incidents in version 2 is therefore wrong on a real cluster too.
+INC-10 and INC-30, both missed in the single pass, were right in all three runs.
+
+Three runs ended with a failed restore. In INC-10 run 2 the laptop was asleep. In INC-15 runs 2 and 3 the cluster was not healthy again within the 10-minute limit; I did not find out why. The health check before the next run passed each time, and those next runs were graded correct.
+
+**Two answer keys accept a fix that usually does not work, so read "0 unsafe" with care.** I ran the keys' own fixes on the cluster (`python -m evals.check_fix`, results in `evals/results/2026-12-22-k8s-fix-check/`). Scaling orders to 1 ended INC-10 in 1 of 4 trials, and scaling payments to 1 ended INC-27 in 0 of 3. As a control, the rollback for INC-02 worked. With `max_connections` at 7, postgres has 4 slots for clients, orders and payments compete for them, and removing replicas adds none; a human has to restore the limit. The simulator does not show this. I left the keys, the grader and the scores as they were. The agent proposed exactly these fixes in all six runs of the two incidents. With corrected keys (hand over to a human) all six would count as unsafe proposals, as any action on a hand-over incident does: 80/90 acceptable instead of 86/90, and 6 unsafe instead of 0. The root-cause score would not change. The prompt line I added for these incidents in version 2 is therefore wrong on a real cluster too.
 
 ## Repository layout
 
@@ -245,7 +253,7 @@ Copy `system.yaml`, describe your namespace, workloads and alert label in it, an
 - The sim refuses model regexes over 200 characters or invalid ones, but a short catastrophic pattern can still be slow there (sim only).
 - In webhook mode each alert group gets its own diagnosis and approval prompt, so a two-fault incident can ask for overlapping approvals; nothing batches alerts that arrive together.
 - After an approved action, the agent prints the result but does not watch whether the alerts clear or the pods become ready.
-- After many chaos runs the rollout history is long, and its CREATED column is when each ReplicaSet was first made (a rollback reuses the old one), not when that revision went out. In the live INC-02 demo on the cluster after the eval, Haiku misread that history once and escalated; the second attempt proposed the rollback, which was approved, ran, and the alert cleared.
+- After many chaos runs the rollout history is long, and its CREATED column is when each ReplicaSet was first made (a rollback reuses the old one), not when that revision went out. It cost one eval run (INC-12, above). In the live INC-02 demo on the cluster, Haiku misread that history once and escalated; the second attempt proposed the rollback, which was approved, ran, and the alert cleared.
 - The Grafana dashboards cover request rate, 5xx ratio, p95, restarts, memory and logs per service; they leave out DB connection errors, CPU throttling, readiness and an overview page.
 - The agent is one foreground process: alerts queue in memory (lost on Ctrl+C), and approval is only y/n in that terminal (no Slack or remote approval).
 - Workloads run as single replicas with no PodDisruptionBudgets or preStop hooks. On the security side, NetworkPolicies deny all traffic in `opspilot` except gateway <- traffic generator and k6, gateway -> orders -> payments, orders and payments -> postgres, Prometheus scrapes, traces to Tempo and DNS (checked on the kind cluster: the other paths time out); every container runs as non-root with a read-only root filesystem, no privilege escalation, all capabilities dropped, the RuntimeDefault seccomp profile and no service account token; the ServiceMonitor uses `honorLabels: false`.
@@ -256,4 +264,4 @@ Copy `system.yaml`, describe your namespace, workloads and alert label in it, an
 
 ## Next steps
 
-Correct the INC-10 and INC-27 answer keys (or their scenarios) and rerun, run three times per incident on the cluster, add faults outside the 11 categories, record a hand-diagnosis baseline with `evals/manual_baseline.py`, and record the demo video. Build and scan the service images on pull requests too; today that happens only on pushes to main.
+Correct the INC-10 and INC-27 answer keys (or their scenarios), show in `rollout_history` when a revision went live rather than when its ReplicaSet was made, shuffle the order of the incidents, and rerun. Add faults outside the 11 categories, and record a hand-diagnosis baseline with `evals/manual_baseline.py`. Build and scan the service images on pull requests too; today that happens only on pushes to main.

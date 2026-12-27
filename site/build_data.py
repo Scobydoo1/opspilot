@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "evals" / "results"
-K8S_EVAL = RESULTS / "2026-12-22-k8s-claude-haiku-5-5-2"
+K8S_EVAL = RESULTS / "2026-12-24-k8s-claude-haiku-5-5"
 SIM_EVAL = RESULTS / "2026-12-22-sim-claude-haiku-5-5-2"
 K6 = RESULTS / "2026-12-22-k8s-k6-20rps" / "summary.json"
 

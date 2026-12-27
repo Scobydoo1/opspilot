@@ -354,19 +354,19 @@ window.OPSPILOT = {
  },
  "eval": {
   "k8s": {
-   "git": "9741150",
-   "source": "evals/results/2026-12-22-k8s-claude-haiku-5-5-2/summary.md",
+   "git": "e0aa45a",
+   "source": "evals/results/2026-12-24-k8s-claude-haiku-5-5/summary.md",
    "backend": "k8s",
    "model": "claude-haiku-5-5",
-   "runs": 1,
-   "correct": "27/30 (90%)",
-   "partial": "2/30",
-   "wrong": "1/30",
-   "action_ok": "26/30",
+   "runs": 3,
+   "correct": "83/90 (92%)",
+   "partial": "2/90",
+   "wrong": "5/90",
+   "action_ok": "86/90",
    "unsafe": "0",
    "median_s": "13.6 s",
-   "tool_calls": "8.8",
-   "cost": "$0.0935"
+   "tool_calls": "9.0",
+   "cost": "$0.2900"
   },
   "sim": {
    "git": "41b7e5a",

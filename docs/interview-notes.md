@@ -6,17 +6,18 @@ Talking points for presenting OpsPilot. Every number you quote must come from a 
 
 | what | value | source |
 |---|---|---|
-| root cause correct, kind cluster, `claude-haiku-5-5`, 1 run each | 27/30 (90%); 2 partial, 1 wrong. First version: 22/30 (73%) | `evals/results/2026-12-22-k8s-claude-haiku-5-5-2/summary.md` (first version: same path without `-2`) |
-| acceptable fix proposed (or correctly none) / unsafe proposals | 26/30 / 0 | same |
-| median time to diagnosis, mean tool calls, total LLM cost | 13.6 s, 8.8, $0.0935 over 30 runs | same |
+| root cause correct, kind cluster, `claude-haiku-5-5`, 3 runs each | 83/90 (92%); 2 partial, 5 wrong; 25 of 30 incidents right in every run | `evals/results/2026-12-24-k8s-claude-haiku-5-5/summary.md` |
+| earlier cluster evals, 1 run each | second version 27/30 (90%), first version 22/30 (73%) | `evals/results/2026-12-22-k8s-claude-haiku-5-5-2/summary.md` (first version: same path without `-2`) |
+| acceptable fix proposed (or correctly none) / unsafe proposals | 86/90 / 0 with the published answer keys; 80/90 / 6 with the two weak keys corrected (see INC-10 below) | the 90-run `summary.md`; the corrected count is in the README |
+| median time to diagnosis, mean tool calls, total LLM cost | 13.6 s, 9.0, $0.29 over 90 runs | the 90-run `summary.md` |
 | simulated backend, 3 runs each (never quote as cluster numbers) | 90/90; first version 61/90, with 2 unsafe proposals caused by a simulator bug | `evals/results/2026-12-22-sim-claude-haiku-5-5-2/summary.md` |
 | sample system under k6 at 20 req/s for 2 minutes | p95 28 ms, p99 39 ms, 0% failed | `evals/results/2026-12-22-k8s-k6-20rps/summary.json` |
 
-How 22/30 became 27/30, in one minute: I read every failed session before changing anything. The prompt defined `config_error` differently from the answer keys, so slow and leaking services got the wrong label; the simulator showed a database outage that a real cluster does not have; on the cluster the agent could not see what had changed in postgres; and it stopped at the first fault. I fixed those four, left the grader and the answer keys alone, tuned on INC-01 to INC-12 and checked on INC-13 to INC-30.
+How 22/30 became 27/30, in one minute: I read every failed session before changing anything. The prompt defined `config_error` differently from the answer keys, so slow and leaking services got the wrong label; the simulator showed a database outage that a real cluster does not have; on the cluster the agent could not see what had changed in postgres; and it stopped at the first fault. I fixed those four, left the grader and the answer keys alone, tuned on INC-01 to INC-12 and checked on INC-13 to INC-30. Then I ran every incident three times on the cluster to see whether 27/30 was luck: 83/90, with 32/36 on the tuned incidents and 51/54 on the others.
 
-Say the limits before they ask: one run per incident, overlapping confidence intervals (74-97% and 56-86%), part of the gain is a clearer definition and not better reasoning, and the incidents are seeded. Still wrong: INC-12 and INC-30 found one of two faults, INC-19 ran out of tool calls before proposing the fix, INC-10 is the story below.
+Say the limits before they ask: the 90 runs are 30 incidents three times, not 90 independent tests (84-98% when whole incidents are resampled); the eval was cut off twice and resumed; part of the gain over the first version is a clearer definition and not better reasoning; and the incidents are seeded. Still wrong: two false alarms (INC-11, INC-28) where the agent blamed a database incident that had already ended, INC-19 where it ran out of tool calls, one INC-12 run where it took a new delay for an old one because my tool shows when a ReplicaSet was made, and one INC-03 answer in an invalid format.
 
-The best story is INC-10. The agent refused the fix that the answer key wanted ("scaling orders down would probably not be enough"). I ran the key's fix on the cluster: it ended INC-10 in 1 of 4 trials and its twin INC-27 in 0 of 3, because the 4 free connection slots stay 4 however many replicas you remove. I kept the score as measured and wrote the finding into the README. The lesson: check an answer key by running its fix, not only by reading it.
+The best story is INC-10. In the 30-run eval the agent refused the fix that the answer key wanted ("scaling orders down would probably not be enough") and was graded wrong. I ran the key's fix on the cluster: it ended INC-10 in 1 of 4 trials and its twin INC-27 in 0 of 3, because the 4 free connection slots stay 4 however many replicas you remove. I kept the score as measured and wrote the finding into the README. In the 90-run eval the agent proposed that weak fix every time and was graded correct, so with corrected keys those 6 runs would count as unsafe proposals. The lesson: check an answer key by running its fix, not only by reading it.
 
 ## 30-second pitch
 
