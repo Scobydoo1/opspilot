@@ -4,6 +4,10 @@ An AI agent that diagnoses incidents in a small Kubernetes microservices system,
 
 **Demo:** https://scobydoo1.github.io/opspilot/ replays a real run from the kind cluster (INC-02, 22 Dec 2026, `claude-haiku-5-5`) and waits for you to approve the rollback. It is a recording, built by `site/build_data.py` from the agent's session log and Prometheus; nothing runs behind it. To run it live on your own cluster and answer the approval yourself: `python scripts/demo.py`, step by step in [docs/demo.md](docs/demo.md).
 
+[![Demo video: the agent has found a bad deploy and asks for approval before it rolls back](docs/demo-video.jpg)](https://scobydoo1.github.io/opspilot/#video)
+
+*The same run as a 24-second video, sped up, with music (opens on the demo page; file: [site/demo.mp4](site/demo.mp4)).*
+
 ![Architecture](docs/architecture.png)
 
 ## How it works
@@ -231,7 +235,7 @@ Three runs ended with a failed restore. In INC-10 run 2 the laptop was asleep. I
 | `simcluster/` | simulated cluster used by tests and offline runs |
 | `loadtest/` | k6 script |
 | `scripts/demo.py` | one-command live demo |
-| `site/` | the public demo page (a recorded run) |
+| `site/` | the public demo page (a recorded run) and the demo video |
 | `tests/` | pytest suite for chaos, MCP tools, agent, grader and eval pipeline |
 
 ## Use it on another system
